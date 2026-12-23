@@ -4,11 +4,13 @@ import { Plus, Users } from "lucide-react";
 import { listeMitglieder } from "@/lib/mitglieder";
 import { formatiereDatum } from "@/lib/format";
 import { Badge, Button, Card, LeererZustand, PageHeader } from "@/components/ui";
+import { erfordereBereich } from "@/lib/sitzung";
 
 export const instant = false;
 
 export default async function MitgliederSeite() {
   await connection();
+  await erfordereBereich("mitglieder");
   const stichtag = new Date();
   const mitglieder = await listeMitglieder(stichtag);
 

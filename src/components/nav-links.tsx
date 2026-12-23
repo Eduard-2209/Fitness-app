@@ -6,16 +6,17 @@ import { CalendarDays, Users } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const navigation = [
-  { href: "/mitglieder", label: "Mitglieder", icon: Users },
-  { href: "/kursplan", label: "Kursplan", icon: CalendarDays },
+  { href: "/mitglieder", label: "Mitglieder", icon: Users, nurAdmin: true },
+  { href: "/kursplan", label: "Kursplan", icon: CalendarDays, nurAdmin: false },
 ];
 
-export function NavLinks() {
+export function NavLinks({ istAdmin }: { istAdmin: boolean }) {
   const pathname = usePathname();
+  const sichtbar = navigation.filter((eintrag) => istAdmin || !eintrag.nurAdmin);
 
   return (
     <nav className="flex items-center gap-1">
-      {navigation.map((eintrag) => {
+      {sichtbar.map((eintrag) => {
         const aktiv =
           pathname === eintrag.href ||
           pathname.startsWith(`${eintrag.href}/`);

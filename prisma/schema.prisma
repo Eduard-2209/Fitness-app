@@ -18,6 +18,7 @@ model Mitglied {
   name            String
   gesperrtBis     DateTime?       @map("gesperrt_bis")
   mitgliedschaften Mitgliedschaft[]
+  buchungen       Buchung[]
 
   @@map("mitglied")
 }
@@ -89,6 +90,7 @@ model Kurstermin {
   maxPlaetze   Int      @map("max_plaetze")
   format       String   @default("Studio") // Studio | Live-Stream
   erstelltAm   DateTime @default(now()) @map("erstellt_am")
+  buchungen    Buchung[]
 
   @@index([beginn])
   @@map("kurstermin")
@@ -103,4 +105,26 @@ model TrainerQualifikation {
 
   @@id([trainerId, kurstypId])
   @@map("trainer_qualifikation")
+}
+
+// Buchung (SPEC: mitglied, termin, status, gebucht_am, storniert_am,
+// benachrichtigt_am, storno_gebuehr). status ist "gebucht" | "wartend" |
+// "storniert" | "nicht_erschienen" (String, weil SQLite keine Enums kann).
+// Warteliste = Buchung mit Status wartend (SPEC BR4), die Reihenfolge ergibt
+// sich aus gebucht_am. storno_gebuehr/storniert_am fuellt F-004.
+model Buchung {
+  id              Int        @id @default(autoincrement())
+  mitgliedNr      String     @map("mitglied_nr")
+  mitglied        Mitglied   @relation(fields: [mitgliedNr], references: [mitgliedNr], onDelete: Cascade)
+  kursterminId    Int        @map("kurstermin_id")
+  kurstermin      Kurstermin @relation(fields: [kursterminId], references: [id], onDelete: Cascade)
+  status          String     @default("gebucht") // gebucht | wartend | storniert | nicht_erschienen
+  gebuchtAm       DateTime   @default(now()) @map("gebucht_am")
+  storniertAm     DateTime?  @map("storniert_am")
+  benachrichtigtAm DateTime? @map("benachrichtigt_am")
+  stornoGebuehr   Int?       @map("storno_gebuehr")
+
+  @@index([kursterminId])
+  @@index([mitgliedNr])
+  @@map("buchung")
 }

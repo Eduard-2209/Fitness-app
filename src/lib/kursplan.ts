@@ -38,7 +38,11 @@ export type TrainerMitKursen = Awaited<ReturnType<typeof listeTrainer>>[number];
 export async function listeKurstermine() {
   return prisma.kurstermin.findMany({
     orderBy: { beginn: "asc" },
-    include: { kurstyp: true, trainer: true },
+    include: {
+      kurstyp: true,
+      trainer: true,
+      buchungen: { select: { status: true, benachrichtigtAm: true } },
+    },
   });
 }
 

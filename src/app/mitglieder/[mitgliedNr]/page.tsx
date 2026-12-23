@@ -4,12 +4,22 @@ import { connection } from "next/server";
 import { ArrowLeft, CalendarCheck, Clock, Pause, Play } from "lucide-react";
 import { ladeMitglied, listeTarife } from "@/lib/mitglieder";
 import { anzeigeMitgliedschaft, istKuenftig } from "@/lib/mitgliedschaft";
-import { formatiereCent, formatiereDatum, formatiereLimit } from "@/lib/format";
+import {
+  formatiereCent,
+  formatiereDatum,
+  formatiereLimit,
+  formatiereTag,
+  formatiereUhrzeit,
+} from "@/lib/format";
+import { listeBuchungenFuerMitglied } from "@/lib/buchungen";
+import { BUCHUNG_STATUS, benachrichtigungAbgelaufen } from "@/lib/buchung";
+import { wartelisteBestaetigenAction } from "@/app/buchungen/actions";
 import { Badge, Button, Card, PageHeader } from "@/components/ui";
 import {
   pauseUmschaltenAction,
   tarifWechselnAction,
 } from "../actions";
+import { erfordereBereich } from "@/lib/sitzung";
 
 export const instant = false;
 
@@ -18,9 +28,13 @@ export default async function MitgliedProfil({
 }: PageProps<"/mitglieder/[mitgliedNr]">) {
   await connection();
   const { mitgliedNr } = await params;
-  const [mitglied, tarife] = await Promise.all([
-    ladeMitglied(decodeURIComponent(mitgliedNr)),
+  const nummer = decodeURIComponent(mitgliedNr);
+  const sitzung = await erfordereBereich("eigenesProfil", nummer);
+  const istAdmin = sitzung.rolle === "admin";
+  const [mitglied, tarife, buchungen] = await Promise.all([
+    ladeMitglied(nummer),
     listeTarife(),
+    listeBuchungenFuerMitglied(nummer),
   ]);
 
   if (!mitglied) {
@@ -37,11 +51,11 @@ export default async function MitgliedProfil({
   return (
     <>
       <Link
-        href="/mitglieder"
+        href={istAdmin ? "/mitglieder" : "/kursplan"}
         className="mb-4 inline-flex items-center gap-1.5 text-sm text-tinte-500 hover:text-akzent-600"
       >
         <ArrowLeft className="size-4" aria-hidden />
-        Zurueck zu den Mitgliedern
+        {istAdmin ? "Zurueck zu den Mitgliedern" : "Zurueck zum Kursplan"}
       </Link>
 
       <PageHeader
@@ -60,7 +74,9 @@ export default async function MitgliedProfil({
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div
+        className={istAdmin ? "grid gap-6 lg:grid-cols-2" : "grid gap-6"}
+      >
         <Card className="p-6 sm:p-8">
           <h2 className="text-lg font-semibold text-tinte-900">
             {geplant ? "Geplanter Tarif" : "Aktueller Tarif"}
@@ -111,8 +127,9 @@ export default async function MitgliedProfil({
           )}
         </Card>
 
-        <Card className="p-6 sm:p-8">
-          <h2 className="text-lg font-semibold text-tinte-900">Verwalten</h2>
+        {istAdmin ? (
+          <Card className="p-6 sm:p-8">
+            <h2 className="text-lg font-semibold text-tinte-900">Verwalten</h2>
 
           {!hatAktive ? (
             <p className="mt-4 rounded-xl bg-stein-200/60 px-4 py-3 text-sm text-tinte-700">
@@ -183,9 +200,88 @@ export default async function MitgliedProfil({
             </Button>
           </form>
             </>
-          )}
-        </Card>
+            )}
+          </Card>
+        ) : null}
       </div>
+
+      <h2 className="mb-4 mt-10 text-lg font-semibold text-tinte-900">
+        Buchungen
+      </h2>
+      {buchungen.length === 0 ? (
+        <Card className="p-6 sm:p-8">
+          <p className="text-sm text-tinte-500">
+            Dieses Mitglied hat noch keine Buchungen.
+          </p>
+        </Card>
+      ) : (
+        <Card className="overflow-hidden">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-stein-200 text-left text-xs uppercase tracking-wide text-tinte-500">
+                <th className="px-5 py-3 font-medium">Kurs</th>
+                <th className="px-5 py-3 font-medium">Termin</th>
+                <th className="px-5 py-3 font-medium">Trainer</th>
+                <th className="px-5 py-3 text-right font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {buchungen.map((buchung) => (
+                <tr
+                  key={buchung.id}
+                  className="border-b border-stein-200/70 last:border-0 hover:bg-stein-100/60"
+                >
+                  <td className="px-5 py-4">
+                    <Link
+                      href={`/kursplan/${buchung.kurstermin.id}`}
+                      className="font-medium text-tinte-900 underline-offset-4 hover:text-akzent-600 hover:underline"
+                    >
+                      {buchung.kurstermin.kurstyp.name}
+                    </Link>
+                  </td>
+                  <td className="px-5 py-4 text-tinte-700 tnum">
+                    {formatiereTag(buchung.kurstermin.beginn)},{" "}
+                    {formatiereUhrzeit(buchung.kurstermin.beginn)}
+                  </td>
+                  <td className="px-5 py-4 text-tinte-500">
+                    {buchung.kurstermin.trainer.name}
+                  </td>
+                  <td className="px-5 py-4">
+                    <div className="flex items-center justify-end gap-2">
+                      {buchung.status === BUCHUNG_STATUS.WARTEND ? (
+                        <Badge farbe="geplant">Warteliste</Badge>
+                      ) : (
+                        <Badge farbe="aktiv">gebucht</Badge>
+                      )}
+                      {buchung.status === BUCHUNG_STATUS.WARTEND &&
+                      buchung.benachrichtigtAm &&
+                      !benachrichtigungAbgelaufen(
+                        buchung.benachrichtigtAm,
+                        stichtag,
+                      ) ? (
+                        <form action={wartelisteBestaetigenAction}>
+                          <input
+                            type="hidden"
+                            name="buchungId"
+                            value={buchung.id}
+                          />
+                          <Button
+                            type="submit"
+                            variant="secondary"
+                            className="px-3 py-1.5 text-xs"
+                          >
+                            Platz bestaetigen
+                          </Button>
+                        </form>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
 
       <h2 className="mb-4 mt-10 text-lg font-semibold text-tinte-900">
         Verlauf

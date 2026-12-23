@@ -1,0 +1,336 @@
+// Datenschicht fuer F-003: Buchungen und Warteliste.
+// Fachliche Regeln liegen in buchung.ts.
+
+import type { Prisma } from "@/generated/prisma/client";
+import { prisma } from "./prisma";
+import {
+  aktuelleMitgliedschaft,
+  istMitgliedschaftStatus,
+} from "./mitgliedschaft";
+import type { MitgliedschaftFuerBuchung } from "./buchungsregeln";
+import {
+  BUCHUNG_AKTIV_STATUS,
+  BUCHUNG_STATUS,
+  abgelaufeneWartende,
+  benachrichtigungAbgelaufen,
+  istBuchungStatus,
+  naechsterUnbenachrichtigter,
+  pruefeBuchung,
+  zaehleBelegung,
+  type BuchungErgebnis,
+  type WartendeBuchung,
+} from "./buchung";
+
+/** Fasst eine Buchungszeile auf die Felder zusammen, die die Regeln brauchen. */
+function alsBuchungKurz(buchung: {
+  id: number;
+  gebuchtAm: Date;
+  status: string;
+  benachrichtigtAm: Date | null;
+}): WartendeBuchung {
+  return {
+    id: buchung.id,
+    gebuchtAm: buchung.gebuchtAm,
+    status: istBuchungStatus(buchung.status)
+      ? buchung.status
+      : BUCHUNG_STATUS.STORNIERT,
+    benachrichtigtAm: buchung.benachrichtigtAm,
+  };
+}
+
+/** Alle noch gueltigen Buchungen (gebucht oder wartend) eines Termins. */
+export async function listeAktiveBuchungen(kursterminId: number) {
+  return prisma.buchung.findMany({
+    where: { kursterminId, status: { in: [...BUCHUNG_AKTIV_STATUS] } },
+    orderBy: { gebuchtAm: "asc" },
+    include: { mitglied: true },
+  });
+}
+
+/** Eine einzelne Buchung in Kurzform (fuer die Rechtepruefung). */
+export async function ladeBuchung(buchungId: number) {
+  return prisma.buchung.findUnique({
+    where: { id: buchungId },
+    select: { id: true, mitgliedNr: true, kursterminId: true, status: true },
+  });
+}
+
+/** Aktive Buchungen eines Mitglieds als (Termin, Status) - fuer die Anzeige. */
+export async function listeEigeneBuchungen(mitgliedNr: string) {
+  return prisma.buchung.findMany({
+    where: { mitgliedNr, status: { in: [...BUCHUNG_AKTIV_STATUS] } },
+    select: { kursterminId: true, status: true },
+  });
+}
+
+/** Alle gueltigen Buchungen eines Mitglieds, nach Kursbeginn sortiert. */
+export async function listeBuchungenFuerMitglied(mitgliedNr: string) {
+  return prisma.buchung.findMany({
+    where: { mitgliedNr, status: { in: [...BUCHUNG_AKTIV_STATUS] } },
+    orderBy: { kurstermin: { beginn: "asc" } },
+    include: {
+      kurstermin: { include: { kurstyp: true, trainer: true } },
+    },
+  });
+}
+
+/** Anzahl aktiver Buchungen eines Termins (Sperre beim Loeschen, BR4). */
+export async function zaehleAktiveBuchungen(kursterminId: number) {
+  return prisma.buchung.count({
+    where: { kursterminId, status: { in: [...BUCHUNG_AKTIV_STATUS] } },
+  });
+}
+
+/**
+ * Fest gebuchte Plaetze im Kalendermonat des Stichtags. Nur Status "gebucht"
+ * zaehlt (BR2): eine Wartelisten-Buchung zaehlt erst, wenn sie nachrueckt und
+ * bestaetigt wurde.
+ */
+export async function zaehleBuchungenImMonat(
+  client: Prisma.TransactionClient,
+  mitgliedNr: string,
+  stichtag: Date,
+): Promise<number> {
+  const start = new Date(stichtag.getFullYear(), stichtag.getMonth(), 1);
+  const ende = new Date(stichtag.getFullYear(), stichtag.getMonth() + 1, 1);
+  return client.buchung.count({
+    where: {
+      mitgliedNr,
+      status: BUCHUNG_STATUS.GEBUCHT,
+      gebuchtAm: { gte: start, lt: ende },
+    },
+  });
+}
+
+function alsBuchungsmitgliedschaft(
+  zeile: {
+    status: string;
+    gueltigAb: Date;
+    gueltigBis: Date | null;
+    tarif: { name: string; buchungslimitMonat: number | null };
+  } | null,
+): MitgliedschaftFuerBuchung | null {
+  if (!zeile || !istMitgliedschaftStatus(zeile.status)) return null;
+  return {
+    status: zeile.status,
+    gueltigAb: zeile.gueltigAb,
+    gueltigBis: zeile.gueltigBis,
+    tarif: {
+      name: zeile.tarif.name,
+      buchungslimitMonat: zeile.tarif.buchungslimitMonat,
+    },
+  };
+}
+
+export type BucheKursErgebnis = BuchungErgebnis & { buchungId: number | null };
+
+/**
+ * Bucht ein Mitglied auf einen Kurs. In einer Transaktion wird die Belegung
+ * neu gezaehlt und geprueft, damit ein Platz nie doppelt vergeben wird (BR4).
+ * Voller Kurs mit freier Warteliste -> Status "wartend".
+ */
+export async function bucheKurs(input: {
+  mitgliedNr: string;
+  kursterminId: number;
+  stichtag?: Date;
+}): Promise<BucheKursErgebnis> {
+  const stichtag = input.stichtag ?? new Date();
+
+  return prisma.$transaction(async (tx) => {
+    const termin = await tx.kurstermin.findUnique({
+      where: { id: input.kursterminId },
+    });
+    if (!termin) {
+      throw new Error("Kurstermin nicht gefunden.");
+    }
+
+    const mitglied = await tx.mitglied.findUnique({
+      where: { mitgliedNr: input.mitgliedNr },
+      include: { mitgliedschaften: { include: { tarif: true } } },
+    });
+    if (!mitglied) {
+      throw new Error("Mitglied nicht gefunden.");
+    }
+
+    const mitgliedschaft = alsBuchungsmitgliedschaft(
+      aktuelleMitgliedschaft(mitglied.mitgliedschaften, stichtag),
+    );
+
+    const aktive = await tx.buchung.findMany({
+      where: {
+        kursterminId: input.kursterminId,
+        status: { in: [...BUCHUNG_AKTIV_STATUS] },
+      },
+    });
+    // Reservierte Plaetze (laufende Wartelisten-Bestaetigung) zaehlen als
+    // belegt, damit ein Platz nie an zwei Personen geht (BR4).
+    const belegung = zaehleBelegung(aktive.map(alsBuchungKurz), stichtag);
+    const bereitsGebucht = aktive.some(
+      (buchung) => buchung.mitgliedNr === input.mitgliedNr,
+    );
+    const buchungenImMonat = await zaehleBuchungenImMonat(
+      tx,
+      input.mitgliedNr,
+      stichtag,
+    );
+    const vergangen = termin.beginn.getTime() < stichtag.getTime();
+
+    const ergebnis = pruefeBuchung({
+      mitgliedschaft,
+      buchungenImMonat,
+      maxPlaetze: termin.maxPlaetze,
+      belegtePlaetze: belegung.belegtePlaetze,
+      wartende: belegung.wartende,
+      bereitsGebucht,
+      vergangen,
+      stichtag,
+    });
+    if (ergebnis.art === "abgelehnt") {
+      return { ...ergebnis, buchungId: null };
+    }
+
+    const angelegt = await tx.buchung.create({
+      data: {
+        mitgliedNr: input.mitgliedNr,
+        kursterminId: input.kursterminId,
+        status:
+          ergebnis.art === "gebucht"
+            ? BUCHUNG_STATUS.GEBUCHT
+            : BUCHUNG_STATUS.WARTEND,
+        gebuchtAm: stichtag,
+      },
+    });
+    return { ...ergebnis, buchungId: angelegt.id };
+  });
+}
+
+export type NachrueckenErgebnis = {
+  /** Abgelaufene Reservierungen, die freigegeben (storniert) wurden. */
+  freigegeben: number;
+  /** Buchungs-ID der neu benachrichtigten Person, sonst null. */
+  benachrichtigt: number | null;
+};
+
+/**
+ * BR4: Warteliste nachruecken. Gibt zuerst abgelaufene Reservierungen frei
+ * (deren 30-Minuten-Frist ohne Bestaetigung vorbei ist) und benachrichtigt
+ * dann die naechste wartende Person, wenn ein Platz frei ist. Wird nach einer
+ * Stornierung (F-004), nach mehr Plaetzen oder per Knopf aufgerufen; ohne
+ * freien Platz und ohne abgelaufene Frist passiert nichts.
+ */
+export async function nachruecken(
+  kursterminId: number,
+  jetzt: Date = new Date(),
+): Promise<NachrueckenErgebnis> {
+  return prisma.$transaction(async (tx) => {
+    const termin = await tx.kurstermin.findUnique({
+      where: { id: kursterminId },
+    });
+    if (!termin) {
+      throw new Error("Kurstermin nicht gefunden.");
+    }
+
+    const aktive = await tx.buchung.findMany({
+      where: { kursterminId, status: { in: [...BUCHUNG_AKTIV_STATUS] } },
+    });
+    const kurz = aktive.map(alsBuchungKurz);
+
+    // 1. Abgelaufene Reservierungen freigeben (BR4).
+    const abgelaufen = abgelaufeneWartende(kurz, jetzt);
+    for (const buchung of abgelaufen) {
+      await tx.buchung.update({
+        where: { id: buchung.id },
+        data: { status: BUCHUNG_STATUS.STORNIERT, storniertAm: jetzt },
+      });
+    }
+    const abgelaufenIds = new Set(abgelaufen.map((buchung) => buchung.id));
+    const verbleibend = kurz.filter(
+      (buchung) => !abgelaufenIds.has(buchung.id),
+    );
+
+    // 2. Nur benachrichtigen, wenn tatsaechlich ein Platz frei ist.
+    const belegung = zaehleBelegung(verbleibend, jetzt);
+    if (belegung.belegtePlaetze >= termin.maxPlaetze) {
+      return { freigegeben: abgelaufen.length, benachrichtigt: null };
+    }
+    const naechster = naechsterUnbenachrichtigter(verbleibend);
+    if (!naechster) {
+      return { freigegeben: abgelaufen.length, benachrichtigt: null };
+    }
+
+    await tx.buchung.update({
+      where: { id: naechster.id },
+      data: { benachrichtigtAm: jetzt },
+    });
+    return { freigegeben: abgelaufen.length, benachrichtigt: naechster.id };
+  });
+}
+
+export type WartelisteBestaetigung =
+  | { art: "bestaetigt" }
+  | { art: "abgelaufen"; meldung: string }
+  | { art: "kein_platz"; meldung: string }
+  | { art: "nicht_benachrichtigt"; meldung: string }
+  | { art: "nicht_wartend"; meldung: string };
+
+/**
+ * BR4: Eine benachrichtigte Person bestaetigt ihren Platz. Aus "wartend" wird
+ * "gebucht", solange die Frist laeuft und ein Platz frei ist. Ist die Frist
+ * abgelaufen, wird die Buchung freigegeben (storniert).
+ */
+export async function bestatigeWarteliste(
+  buchungId: number,
+  jetzt: Date = new Date(),
+): Promise<WartelisteBestaetigung> {
+  return prisma.$transaction(async (tx) => {
+    const buchung = await tx.buchung.findUnique({ where: { id: buchungId } });
+    if (!buchung || buchung.status !== BUCHUNG_STATUS.WARTEND) {
+      return {
+        art: "nicht_wartend",
+        meldung: "Diese Buchung steht nicht auf der Warteliste.",
+      };
+    }
+    if (buchung.benachrichtigtAm === null) {
+      return {
+        art: "nicht_benachrichtigt",
+        meldung: "Dieser Platz ist noch nicht an der Reihe.",
+      };
+    }
+    if (benachrichtigungAbgelaufen(buchung.benachrichtigtAm, jetzt)) {
+      await tx.buchung.update({
+        where: { id: buchungId },
+        data: { status: BUCHUNG_STATUS.STORNIERT, storniertAm: jetzt },
+      });
+      return {
+        art: "abgelaufen",
+        meldung:
+          "Die Bestaetigungsfrist ist abgelaufen. Der Platz geht an die naechste Person.",
+      };
+    }
+
+    const termin = await tx.kurstermin.findUnique({
+      where: { id: buchung.kursterminId },
+    });
+    if (!termin) {
+      throw new Error("Kurstermin nicht gefunden.");
+    }
+    const gebuchte = await tx.buchung.count({
+      where: {
+        kursterminId: buchung.kursterminId,
+        status: BUCHUNG_STATUS.GEBUCHT,
+      },
+    });
+    if (gebuchte >= termin.maxPlaetze) {
+      return {
+        art: "kein_platz",
+        meldung: "Der Kurs ist inzwischen wieder voll.",
+      };
+    }
+
+    await tx.buchung.update({
+      where: { id: buchungId },
+      data: { status: BUCHUNG_STATUS.GEBUCHT },
+    });
+    return { art: "bestaetigt" };
+  });
+}

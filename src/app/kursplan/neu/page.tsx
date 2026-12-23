@@ -10,11 +10,13 @@ import {
   type TrainerOption,
 } from "@/components/kurstermin-formular";
 import { kursterminAnlegenAction } from "../actions";
+import { erfordereBereich } from "@/lib/sitzung";
 
 export const instant = false;
 
 export default async function NeuerKursterminSeite() {
   await connection();
+  await erfordereBereich("kursplanBearbeiten");
   const [kurstypen, trainer] = await Promise.all([
     listeKurstypen(),
     listeTrainer(),

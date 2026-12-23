@@ -7,6 +7,7 @@ import {
   setzePause,
   wechsleTarif,
 } from "@/lib/mitglieder";
+import { erfordereAdmin } from "@/lib/sitzung";
 
 export type FormularZustand = {
   fehler?: string;
@@ -23,6 +24,7 @@ export async function mitgliedAnlegenAction(
   _zustand: FormularZustand,
   formData: FormData,
 ): Promise<FormularZustand> {
+  await erfordereAdmin();
   const mitgliedNr = String(formData.get("mitgliedNr") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
   const tarifId = Number(formData.get("tarifId"));
@@ -61,6 +63,7 @@ export async function mitgliedAnlegenAction(
 }
 
 export async function tarifWechselnAction(formData: FormData) {
+  await erfordereAdmin();
   const mitgliedNr = String(formData.get("mitgliedNr") ?? "");
   const tarifId = Number(formData.get("tarifId"));
   if (mitgliedNr === "" || !Number.isInteger(tarifId) || tarifId <= 0) return;
@@ -70,6 +73,7 @@ export async function tarifWechselnAction(formData: FormData) {
 }
 
 export async function pauseUmschaltenAction(formData: FormData) {
+  await erfordereAdmin();
   const mitgliedNr = String(formData.get("mitgliedNr") ?? "");
   const pausieren = formData.get("pausieren") === "true";
   if (mitgliedNr === "") return;

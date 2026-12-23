@@ -16,8 +16,9 @@ import {
   legeKursterminAn,
   loescheKurstermin,
   type KursterminDaten,
-  type KursterminMitDetails,
 } from "@/lib/kursplan";
+import { nachruecken, zaehleAktiveBuchungen } from "@/lib/buchungen";
+import { erfordereAdmin } from "@/lib/sitzung";
 
 export type FormularZustand = {
   fehler?: string;
@@ -44,7 +45,11 @@ function leseEingabe(formData: FormData) {
 }
 
 function konfliktFelder(
-  konflikte: Konflikt<KursterminMitDetails>[],
+  konflikte: Konflikt<{
+    kurstyp: { name: string };
+    trainer: { name: string };
+    beginn: Date;
+  }>[],
 ): Record<string, string> | null {
   if (konflikte.length === 0) return null;
   const felder: Record<string, string> = {};
@@ -118,6 +123,7 @@ export async function kursterminAnlegenAction(
   _zustand: FormularZustand,
   formData: FormData,
 ): Promise<FormularZustand> {
+  await erfordereAdmin();
   const vorbereitung = await bereiteVor(leseEingabe(formData));
   if (!vorbereitung.ok) return vorbereitung.zustand;
 
@@ -132,10 +138,14 @@ export async function kursterminAktualisierenAction(
   _zustand: FormularZustand,
   formData: FormData,
 ): Promise<FormularZustand> {
+  await erfordereAdmin();
   const vorbereitung = await bereiteVor(leseEingabe(formData), id);
   if (!vorbereitung.ok) return vorbereitung.zustand;
 
   await aktualisiereKurstermin(id, vorbereitung.daten);
+
+  // Wurden Plaetze erhoeht, rueckt die Warteliste automatisch nach (BR4).
+  await nachruecken(id);
 
   revalidatePath("/kursplan");
   revalidatePath(`/kursplan/${id}`);
@@ -143,8 +153,14 @@ export async function kursterminAktualisierenAction(
 }
 
 export async function kursterminLoeschenAction(formData: FormData) {
+  await erfordereAdmin();
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id) || id <= 0) return;
+  // Termine mit Buchungen bleiben erhalten (BR4): erst stornieren, dann loeschen.
+  if ((await zaehleAktiveBuchungen(id)) > 0) {
+    revalidatePath(`/kursplan/${id}`);
+    redirect(`/kursplan/${id}`);
+  }
   await loescheKurstermin(id);
   revalidatePath("/kursplan");
   redirect("/kursplan");

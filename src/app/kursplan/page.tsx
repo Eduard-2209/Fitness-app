@@ -11,27 +11,49 @@ import {
 import { formatiereTag, formatiereUhrzeit } from "@/lib/format";
 import { Badge, Button, Card, LeererZustand, PageHeader } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { BUCHUNG_STATUS, benachrichtigungAbgelaufen } from "@/lib/buchung";
+import { listeEigeneBuchungen } from "@/lib/buchungen";
+import { erfordereBereich } from "@/lib/sitzung";
+import { BuchenKnopf } from "@/components/buchen-knopf";
+import { buchungAnlegenAction } from "@/app/buchungen/actions";
 
 export const instant = false;
 
 export default async function KursplanSeite() {
   await connection();
+  const sitzung = await erfordereBereich("kursplan");
+  const istAdmin = sitzung.rolle === "admin";
   const stichtag = new Date();
   const termine = sortiereKursplan(await listeKurstermine(), stichtag);
   const gruppen = gruppiereNachTag(termine);
+  const eigeneBuchungen =
+    sitzung.rolle === "mitglied"
+      ? new Map(
+          (await listeEigeneBuchungen(sitzung.mitgliedNr)).map((buchung) => [
+            buchung.kursterminId,
+            buchung.status,
+          ]),
+        )
+      : new Map<number, string>();
 
   return (
     <>
       <PageHeader
         titel="Kursplan"
-        beschreibung="Alle Kurstermine mit Trainer, Raum und Plaetzen. Plane hier neue Termine und passe bestehende an."
+        beschreibung={
+          istAdmin
+            ? "Alle Kurstermine mit Trainer, Raum und Plaetzen. Plane hier neue Termine und passe bestehende an."
+            : "Alle Kurstermine mit Trainer, Raum und Plaetzen."
+        }
         aktion={
-          <Link href="/kursplan/neu">
-            <Button>
-              <CalendarPlus className="size-4" aria-hidden />
-              Kurstermin planen
-            </Button>
-          </Link>
+          istAdmin ? (
+            <Link href="/kursplan/neu">
+              <Button>
+                <CalendarPlus className="size-4" aria-hidden />
+                Kurstermin planen
+              </Button>
+            </Link>
+          ) : null
         }
       />
 
@@ -41,12 +63,14 @@ export default async function KursplanSeite() {
           titel="Noch keine Kurstermine"
           beschreibung="Sobald du den ersten Kurstermin planst, erscheint er hier im Kursplan."
           aktion={
-            <Link href="/kursplan/neu">
-              <Button>
-                <CalendarPlus className="size-4" aria-hidden />
-                Ersten Kurstermin planen
-              </Button>
-            </Link>
+            istAdmin ? (
+              <Link href="/kursplan/neu">
+                <Button>
+                  <CalendarPlus className="size-4" aria-hidden />
+                  Ersten Kurstermin planen
+                </Button>
+              </Link>
+            ) : undefined
           }
         />
       ) : (
@@ -75,13 +99,37 @@ export default async function KursplanSeite() {
                         <th className="px-5 py-3 font-medium">Raum</th>
                         <th className="px-5 py-3 font-medium">Format</th>
                         <th className="px-5 py-3 text-right font-medium">
-                          Plaetze
+                          Belegung
                         </th>
+                        {!istAdmin ? (
+                          <th className="px-5 py-3 text-right font-medium">
+                            Buchen
+                          </th>
+                        ) : null}
                       </tr>
                     </thead>
                     <tbody>
                       {gruppe.termine.map((termin) => {
                         const vergangen = istVergangen(termin.beginn, stichtag);
+                        const belegt = termin.buchungen.filter(
+                          (buchung) =>
+                            buchung.status === BUCHUNG_STATUS.GEBUCHT,
+                        ).length;
+                        const wartend = termin.buchungen.filter(
+                          (buchung) =>
+                            buchung.status === BUCHUNG_STATUS.WARTEND,
+                        ).length;
+                        const reserviert = termin.buchungen.filter(
+                          (buchung) =>
+                            buchung.status === BUCHUNG_STATUS.WARTEND &&
+                            buchung.benachrichtigtAm !== null &&
+                            !benachrichtigungAbgelaufen(
+                              buchung.benachrichtigtAm,
+                              stichtag,
+                            ),
+                        ).length;
+                        const voll = belegt + reserviert >= termin.maxPlaetze;
+                        const eigeneStatus = eigeneBuchungen.get(termin.id);
                         return (
                           <tr
                             key={termin.id}
@@ -99,12 +147,18 @@ export default async function KursplanSeite() {
                               )}
                             </td>
                             <td className="px-5 py-4">
-                              <Link
-                                href={`/kursplan/${termin.id}`}
-                                className="font-medium text-tinte-900 underline-offset-4 hover:text-akzent-600 hover:underline"
-                              >
-                                {termin.kurstyp.name}
-                              </Link>
+                              {istAdmin ? (
+                                <Link
+                                  href={`/kursplan/${termin.id}`}
+                                  className="font-medium text-tinte-900 underline-offset-4 hover:text-akzent-600 hover:underline"
+                                >
+                                  {termin.kurstyp.name}
+                                </Link>
+                              ) : (
+                                <span className="font-medium text-tinte-900">
+                                  {termin.kurstyp.name}
+                                </span>
+                              )}
                             </td>
                             <td className="px-5 py-4 text-tinte-700">
                               {termin.trainer.name}
@@ -124,8 +178,38 @@ export default async function KursplanSeite() {
                               </Badge>
                             </td>
                             <td className="px-5 py-4 text-right text-tinte-700 tnum">
-                              {termin.maxPlaetze}
+                              {belegt}/{termin.maxPlaetze}
+                              {wartend > 0 ? (
+                                <span className="ml-1 text-xs text-tinte-500">
+                                  +{wartend} wartend
+                                </span>
+                              ) : null}
                             </td>
+                            {!istAdmin ? (
+                              <td className="px-5 py-4 text-right">
+                                {eigeneStatus ? (
+                                  <Badge
+                                    farbe={
+                                      eigeneStatus === BUCHUNG_STATUS.WARTEND
+                                        ? "geplant"
+                                        : "aktiv"
+                                    }
+                                  >
+                                    {eigeneStatus === BUCHUNG_STATUS.WARTEND
+                                      ? "Warteliste"
+                                      : "Gebucht"}
+                                  </Badge>
+                                ) : vergangen ? (
+                                  <span className="text-tinte-300">-</span>
+                                ) : (
+                                  <BuchenKnopf
+                                    aktion={buchungAnlegenAction}
+                                    kursterminId={termin.id}
+                                    voll={voll}
+                                  />
+                                )}
+                              </td>
+                            ) : null}
                           </tr>
                         );
                       })}

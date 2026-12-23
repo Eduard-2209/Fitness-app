@@ -9,7 +9,7 @@ Abgeleitet aus `SPEC.md`. Ein Feature ist ein Ablauf, den eine Person in der App
 |---|---|---|---|---|
 | F-001 | Mitglied anlegen und Tarif verwalten (Tarifwechsel, Pause) | 1 | fertig | BR2 (aktive Mitgliedschaft als Buchungsvoraussetzung); Mitglied, Mitgliedschaft, Tarif |
 | F-002 | Kurstermine mit Trainer planen | 1 | fertig | —; Kurstyp, Kurstermin, Trainer |
-| F-003 | Kurs online buchen (Buchungslimit, Warteliste) | 1 | offen | BR2, BR4; Buchung, Kurstermin, Mitglied, Mitgliedschaft, Tarif |
+| F-003 | Kurs online buchen (Buchungslimit, Warteliste) | 1 | fertig | BR2, BR4; Buchung, Kurstermin, Mitglied, Mitgliedschaft, Tarif; Rollenauswahl (Admin/Mitglied) |
 | F-004 | Buchung stornieren mit Stornogebühr | 1 | offen | BR1; Buchung, Tarif |
 | F-005 | No-Show erfassen und Kurs-Sperre verhängen | 1 | offen | BR5; Buchung, Mitglied |
 | F-006 | Videos mit Tarifzugang ansehen | 2 | offen | BR3; Video, Tarif |

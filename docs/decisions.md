@@ -95,4 +95,84 @@ Grundlage in `docs/architecture.md`.
 - **Oberflaeche:** `/kursplan` (Liste, nach Tag gruppiert, mit Zeitspanne,
   vergangene Termine gedaempft), `/kursplan/neu` (Formular) und
   `/kursplan/[id]` (bearbeiten und loeschen). Neuer Menuepunkt "Kursplan".
-  **Offen:** Sobald es Buchungen gibt (F-003), braucht das Loeschen eine Sperre.
+  Termine mit Buchungen lassen sich seit F-003 nicht mehr loeschen.
+
+## 2026-12-23 - Kurs online buchen (Feature F-003)
+
+- **Datenmodell:** neue Tabelle `buchung` (SPEC: mitglied, termin, status,
+  gebucht_am, storniert_am, benachrichtigt_am, storno_gebuehr). `status` ist wie
+  in F-001/F-002 ein String ("gebucht" | "wartend" | "storniert" |
+  "nicht_erschienen"), `istBuchungStatus` validiert. Migration
+  `20261223135525_f003_buchung`. `storno_gebuehr`/`storniert_am` fuellt F-004.
+- **BR2 (Buchungsvoraussetzungen):** `pruefeBuchungsvoraussetzungen` prueft in
+  der SPEC-Reihenfolge Mitgliedschaft aktiv (pausiert: nichts buchbar), Tarif
+  und Monatslimit. Basic hoechstens 5 im Kalendermonat, Plus/Premium
+  unbegrenzt; nur fest gebuchte Plaetze zaehlen, wartende und stornierte nicht
+  (Annahme aus der SPEC). Reine Funktion ohne Datenbank, damit jeder Zweig
+  testbar ist.
+- **BR4 (Warteliste):** `pruefeBuchung` entscheidet festen Platz, Warteliste
+  oder Ablehnung; je Kurs hoechstens 5 Wartende. Die Buchung laeuft in einer
+  Transaktion und zaehlt die Belegung neu, damit ein Platz nie doppelt vergeben
+  wird. Voller Kurs mit freier Warteliste -> Status "wartend".
+- **BR4 (Nachruecken und Bestaetigung):** Wird ein Platz frei, benachrichtigt
+  `nachruecken` die naechste wartende Person (`benachrichtigt_am`); sie hat 30
+  Minuten zur Bestaetigung (`bestatigeWarteliste` macht aus "wartend"
+  "gebucht"). Ein benachrichtigter Platz gilt als reserviert und zaehlt als
+  belegt; laeuft die Frist ohne Bestaetigung ab, wird die Buchung freigegeben
+  und die naechste Person rueckt nach. `nachruecken` laeuft automatisch, wenn
+  Lisa die Plaetze eines Termins erhoeht, und per Knopf auf der Terminseite;
+  F-004 ruft es nach einer Stornierung auf.
+- **Oberflaeche:** Buchungsformular und Buchungs-/Warteliste auf
+  `/kursplan/[id]`, Buchungen im Mitgliederprofil, Belegung (gebucht + wartend)
+  im Kursplan. Gebucht wird aus dem Kursplan heraus, ein eigener Menuepunkt
+  entfaellt. **Warum:** F-003 deckt BR2 und BR4 ab; die Warteliste ist erst
+  vollstaendig, wenn Platzvergabe, 30-Minuten-Frist und Nachruecken zusammen
+  funktionieren.
+
+## 2026-12-23 - Rollenauswahl und Zugriffsschutz (Teil von Feature F-003)
+
+- **Anlass:** Die App braucht zwei Rollen: Admin (Lisa) und Mitglied. Kein
+  Passwort - zum Testen wird die Rolle auf der Startseite angeklickt.
+- **Gehoert zu F-003:** Rollen und Rechte bekommen laut AGENTS.md kein eigenes
+  Feature, sondern entstehen im ersten Feature, das sie braucht. Deshalb ist
+  die Rollenauswahl Teil von F-003 und kein eigener Backlog-Eintrag.
+- **Sitzung ohne Passwort:** Zwei Cookies `fitzone_rolle` ("admin" |
+  "mitglied") und `fitzone_mitglied` (Mitgliedsnummer). Die Konstanten stehen in
+  `src/lib/rollen.ts` (ohne Next-Abhaengigkeiten, damit der Proxy sie nutzen
+  kann), gelesen werden sie in `src/lib/sitzung.ts`. Die Startseite `/`
+  waehlt die Rolle, `/start/mitglied` laesst das Mitglied sich selbst aus der
+  Liste waehlen.
+- **Rechte serverseitig:** Admin darf alles. Mitglied darf den Kursplan ansehen
+  und nur die eigenen Daten; kein Anlegen/Aendern von Kursen oder Tarifen und
+  keine anderen Mitglieder. `darfSehen`/`darfSchreiben` sind reine Funktionen
+  (getestet). Zusaetzlich schuetzen `erfordereBereich`/`erfordereAdmin` die
+  Seiten und Actions, und `src/proxy.ts` (Next-16-Proxy, frueher "middleware")
+  leitet Unbefugte schon vor dem Rendern mit einem echten Redirect um. Buttons
+  werden nur zusaetzlich ausgeblendet, nie als einziger Schutz.
+- **Kopfzeile:** zeigt "Angemeldet als ..." und einen Knopf "Rolle wechseln"
+  (Cookies loeschen, zurueck zur Startseite). Die Navigation zeigt dem Mitglied
+  nur den Kursplan; die Anzeige ist zugleich der Link zum eigenen Profil.
+- **Kopfzeile in Suspense:** Der Cookie-Zugriff steckt in einer eigenen
+  `Kopfzeile`-Komponente innerhalb von `<Suspense>`, damit statische Routen wie
+  `/_not-found` weiter vorgerendert werden koennen (Cache Components). **Warum:**
+  Sonst bricht der Produktions-Build an `/_not-found` ab.
+- **Nachtrag:** Das Mitglied bucht inzwischen selbst - siehe den Eintrag
+  "Mitglieder buchen selbst" unten.
+
+## 2026-12-23 - Mitglieder buchen selbst (Feature F-003, Nachtrag)
+
+- **Ablauf:** Ein Mitglied bucht direkt aus dem Kursplan (`/kursplan`) ueber die
+  Spalte "Buchen". Freie Plaetze -> "Platz buchen", voller Kurs -> "Auf die
+  Warteliste". Was es schon gebucht hat, zeigt die Zeile als Badge
+  ("Gebucht"/"Warteliste"); vergangene Kurse haben keinen Knopf.
+- **Serverseitig:** `ermittleBuchungsMitglied` erzwingt, dass ein Mitglied nur
+  fuer sich selbst bucht - das Formularfeld `mitgliedNr` wird fuer Mitglieder
+  ignoriert. Ein Admin bucht weiter fuer die gewaehlte Person. Vergangene Kurse
+  lehnt `bucheKurs` mit dem Grund `kurs_vergangen` ab.
+- **Warteliste:** Ein Mitglied bestaetigt eine benachrichtigte
+  Wartelisten-Buchung direkt im eigenen Profil; `wartelisteBestaetigenAction`
+  prueft serverseitig, dass die Buchung zur Sitzung gehoert.
+- **Oberflaeche:** neuer Client-Baustein `src/components/buchen-knopf.tsx` mit
+  Feedback direkt in der Zeile. **Warum:** F-003 deckt jetzt den ganzen
+  Mitglieder-Ablauf ab: Kursplan ansehen, buchen, auf die Warteliste und Platz
+  bestaetigen.

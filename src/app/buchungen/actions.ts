@@ -1,0 +1,112 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { ermittleBuchungsMitglied } from "@/lib/buchung";
+import {
+  bestatigeWarteliste,
+  bucheKurs,
+  ladeBuchung,
+  nachruecken,
+} from "@/lib/buchungen";
+import { erfordereAdmin, leseSitzung } from "@/lib/sitzung";
+
+export type BuchungFormularZustand = {
+  fehler?: string;
+  erfolg?: string;
+};
+
+export async function buchungAnlegenAction(
+  _zustand: BuchungFormularZustand,
+  formData: FormData,
+): Promise<BuchungFormularZustand> {
+  const kursterminId = Number(formData.get("kursterminId"));
+  if (!Number.isInteger(kursterminId) || kursterminId <= 0) {
+    return { fehler: "Kein gueltiger Kurstermin." };
+  }
+
+  const sitzung = await leseSitzung();
+  if (!sitzung) {
+    redirect("/");
+  }
+  // Mitglieder buchen immer nur fuer sich selbst (Formularfeld wird ignoriert).
+  const mitgliedNr = ermittleBuchungsMitglied(
+    sitzung,
+    String(formData.get("mitgliedNr") ?? ""),
+  );
+  if (!mitgliedNr) {
+    return { fehler: "Bitte ein Mitglied waehlen." };
+  }
+
+  try {
+    const ergebnis = await bucheKurs({ mitgliedNr, kursterminId });
+    if (ergebnis.art === "abgelehnt") {
+      return { fehler: ergebnis.meldung };
+    }
+
+    revalidatePath(`/kursplan/${kursterminId}`);
+    revalidatePath("/kursplan");
+    revalidatePath(`/mitglieder/${encodeURIComponent(mitgliedNr)}`);
+
+    return {
+      erfolg:
+        ergebnis.art === "gebucht"
+          ? "Platz gebucht."
+          : `Kurs ist voll. Auf Warteliste Platz ${ergebnis.position}.`,
+    };
+  } catch (fehler) {
+    return {
+      fehler:
+        fehler instanceof Error
+          ? fehler.message
+          : "Die Buchung hat nicht geklappt.",
+    };
+  }
+}
+
+/**
+ * BR4: Ein benachrichtigter Wartender bestaetigt seinen Platz. Ein Mitglied darf
+ * nur die eigene Buchung bestaetigen, ein Admin jede. Danach wird die Warteliste
+ * nachgerueckt, falls die Frist inzwischen abgelaufen war.
+ */
+export async function wartelisteBestaetigenAction(
+  formData: FormData,
+): Promise<void> {
+  const sitzung = await leseSitzung();
+  if (!sitzung) {
+    redirect("/");
+  }
+
+  const buchungId = Number(formData.get("buchungId"));
+  if (!Number.isInteger(buchungId) || buchungId <= 0) return;
+
+  const buchung = await ladeBuchung(buchungId);
+  if (!buchung) return;
+
+  if (
+    sitzung.rolle === "mitglied" &&
+    buchung.mitgliedNr !== sitzung.mitgliedNr
+  ) {
+    redirect("/kursplan");
+  }
+
+  await bestatigeWarteliste(buchungId);
+  await nachruecken(buchung.kursterminId);
+
+  revalidatePath(`/kursplan/${buchung.kursterminId}`);
+  revalidatePath("/kursplan");
+  revalidatePath(`/mitglieder/${encodeURIComponent(buchung.mitgliedNr)}`);
+}
+
+/** BR4: Warteliste manuell nachruecken (abgelaufene Fristen, freie Plaetze). */
+export async function wartelisteNachrueckenAction(
+  formData: FormData,
+): Promise<void> {
+  await erfordereAdmin();
+  const kursterminId = Number(formData.get("kursterminId"));
+  if (!Number.isInteger(kursterminId) || kursterminId <= 0) return;
+
+  await nachruecken(kursterminId);
+  revalidatePath(`/kursplan/${kursterminId}`);
+  revalidatePath("/kursplan");
+}

@@ -4,11 +4,13 @@ import { ArrowLeft } from "lucide-react";
 import { listeTarife } from "@/lib/mitglieder";
 import { MitgliedFormular } from "@/components/mitglied-formular";
 import { PageHeader } from "@/components/ui";
+import { erfordereBereich } from "@/lib/sitzung";
 
 export const instant = false;
 
 export default async function NeuesMitgliedSeite() {
   await connection();
+  await erfordereBereich("mitglieder");
   const tarife = await listeTarife();
 
   return (
