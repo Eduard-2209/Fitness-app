@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Users } from "lucide-react";
+import { CalendarDays, Users } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-const navigation = [{ href: "/mitglieder", label: "Mitglieder", icon: Users }];
+const navigation = [
+  { href: "/mitglieder", label: "Mitglieder", icon: Users },
+  { href: "/kursplan", label: "Kursplan", icon: CalendarDays },
+];
 
 export function NavLinks() {
   const pathname = usePathname();

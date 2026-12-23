@@ -52,3 +52,55 @@ model Mitgliedschaft {
   @@index([mitgliedNr])
   @@map("mitgliedschaft")
 }
+
+// Kurstyp (SPEC: kurstyp_id, name). Feste Liste aus der SPEC.
+model Kurstyp {
+  id             Int                   @id @default(autoincrement())
+  name           String                @unique
+  kurstermine    Kurstermin[]
+  qualifikationen TrainerQualifikation[]
+
+  @@map("kurstyp")
+}
+
+// Trainer (SPEC: trainer_id, name). Der Stundenpreis fuer Einzeltermine
+// (SPEC: einzeltermin_preis) gehoert zum Personal Training und kommt mit F-007.
+model Trainer {
+  id              Int                   @id @default(autoincrement())
+  name            String                @unique
+  kurstermine     Kurstermin[]
+  qualifikationen TrainerQualifikation[]
+
+  @@map("trainer")
+}
+
+// Kurstermin (SPEC: termin_id, kurstyp, trainer, beginn, raum, max_plaetze, format).
+// format ist "Studio" oder "Live-Stream" (String, weil SQLite keine Enums kann).
+// Live-Stream-Termine haben keinen Raum (raum = null).
+model Kurstermin {
+  id           Int      @id @default(autoincrement())
+  kurstypId    Int      @map("kurstyp_id")
+  kurstyp      Kurstyp  @relation(fields: [kurstypId], references: [id])
+  trainerId    Int      @map("trainer_id")
+  trainer      Trainer  @relation(fields: [trainerId], references: [id])
+  beginn       DateTime
+  dauerMinuten Int      @default(60) @map("dauer_minuten")
+  raum         String?
+  maxPlaetze   Int      @map("max_plaetze")
+  format       String   @default("Studio") // Studio | Live-Stream
+  erstelltAm   DateTime @default(now()) @map("erstellt_am")
+
+  @@index([beginn])
+  @@map("kurstermin")
+}
+
+// Trainer n:m Kurstyp (SPEC: Qualifikation). Zeigt, welche Kurse ein Trainer gibt.
+model TrainerQualifikation {
+  trainerId Int     @map("trainer_id")
+  trainer   Trainer @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  kurstypId Int     @map("kurstyp_id")
+  kurstyp   Kurstyp @relation(fields: [kurstypId], references: [id], onDelete: Cascade)
+
+  @@id([trainerId, kurstypId])
+  @@map("trainer_qualifikation")
+}

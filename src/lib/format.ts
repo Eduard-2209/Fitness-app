@@ -34,3 +34,35 @@ export function alsDateInput(wert: Date | string | null): string {
 export function formatiereLimit(limit: number | null): string {
   return limit === null ? "unbegrenzt" : `${limit} / Monat`;
 }
+
+const uhrzeitFormat = new Intl.DateTimeFormat("de-DE", {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Berlin",
+});
+
+const tagFormat = new Intl.DateTimeFormat("de-DE", {
+  weekday: "short",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: "Europe/Berlin",
+});
+
+/** Uhrzeit in Europe/Berlin, z. B. "18:30". */
+export function formatiereUhrzeit(wert: Date | string): string {
+  const d = typeof wert === "string" ? new Date(wert) : wert;
+  return uhrzeitFormat.format(d);
+}
+
+/** Tag mit Wochentag in Europe/Berlin, z. B. "Mo, 15.06.2026". */
+export function formatiereTag(wert: Date | string): string {
+  const d = typeof wert === "string" ? new Date(wert) : wert;
+  return tagFormat.format(d);
+}
+
+/** Fuer input type=time (HH:mm) in Europe/Berlin. */
+export function alsTimeInput(wert: Date | string): string {
+  const d = typeof wert === "string" ? new Date(wert) : wert;
+  return uhrzeitFormat.format(d);
+}

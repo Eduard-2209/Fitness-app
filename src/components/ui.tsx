@@ -78,7 +78,7 @@ export function Button({
   className,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "ghost";
+  variant?: "primary" | "secondary" | "ghost" | "danger";
 }) {
   const stile = {
     primary:
@@ -87,6 +87,8 @@ export function Button({
       "bg-stein-200 text-tinte-900 hover:bg-stein-300 focus-visible:outline-tinte-500",
     ghost:
       "bg-transparent text-tinte-700 hover:bg-stein-200 focus-visible:outline-tinte-500",
+    danger:
+      "bg-akzent-50 text-akzent-700 ring-1 ring-inset ring-akzent-500/30 hover:bg-akzent-100 focus-visible:outline-akzent-600",
   } as const;
   return (
     <button
