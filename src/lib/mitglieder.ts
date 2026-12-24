@@ -29,6 +29,11 @@ export async function listeMitglieder(stichtag: Date) {
   }));
 }
 
+/** Ein Mitglied inklusive Anzeige-Zustand, wie es die Liste liefert. */
+export type MitgliedMitAnzeige = Awaited<
+  ReturnType<typeof listeMitglieder>
+>[number];
+
 export async function ladeMitglied(mitgliedNr: string) {
   return prisma.mitglied.findUnique({
     where: { mitgliedNr },

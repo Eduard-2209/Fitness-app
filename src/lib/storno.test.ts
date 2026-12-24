@@ -15,18 +15,31 @@ const weitVorher = new Date("2026-06-15T10:00:00Z");
 
 // BR1: fixer Betrag nur bei kurzfristiger Absage, Premium zahlt nie.
 describe("BR1 - Stornogebuehr", () => {
+  const gebucht = BUCHUNG_STATUS.GEBUCHT;
+
   it("Premium (storno_frei) zahlt nie", () => {
     expect(
-      ermittleStornoGebuehr({ tarifStornoFrei: true, beginn, jetzt: kurzVorher }),
+      ermittleStornoGebuehr({
+        status: gebucht,
+        tarifStornoFrei: true,
+        beginn,
+        jetzt: kurzVorher,
+      }),
     ).toBe(0);
     expect(
-      ermittleStornoGebuehr({ tarifStornoFrei: true, beginn, jetzt: weitVorher }),
+      ermittleStornoGebuehr({
+        status: gebucht,
+        tarifStornoFrei: true,
+        beginn,
+        jetzt: weitVorher,
+      }),
     ).toBe(0);
   });
 
   it("Absage mehr als 2 Stunden vorher ist kostenfrei", () => {
     expect(
       ermittleStornoGebuehr({
+        status: gebucht,
         tarifStornoFrei: false,
         beginn,
         jetzt: weitVorher,
@@ -37,6 +50,7 @@ describe("BR1 - Stornogebuehr", () => {
   it("Absage weniger als 2 Stunden vorher kostet den fixen Betrag", () => {
     expect(
       ermittleStornoGebuehr({
+        status: gebucht,
         tarifStornoFrei: false,
         beginn,
         jetzt: kurzVorher,
@@ -47,6 +61,7 @@ describe("BR1 - Stornogebuehr", () => {
   it("genau 2 Stunden vorher ist noch kostenfrei", () => {
     expect(
       ermittleStornoGebuehr({
+        status: gebucht,
         tarifStornoFrei: false,
         beginn,
         jetzt: zweiStundenVorher,
@@ -57,6 +72,7 @@ describe("BR1 - Stornogebuehr", () => {
   it("eine Absage nach Kursbeginn kostet ebenfalls", () => {
     expect(
       ermittleStornoGebuehr({
+        status: gebucht,
         tarifStornoFrei: false,
         beginn,
         jetzt: new Date("2026-06-15T18:30:00Z"),
@@ -67,6 +83,31 @@ describe("BR1 - Stornogebuehr", () => {
   it("kennt die 2-Stunden-Grenze", () => {
     expect(istKurzfristig(beginn, zweiStundenVorher)).toBe(false);
     expect(istKurzfristig(beginn, kurzVorher)).toBe(true);
+  });
+});
+
+// BR1/BR4: eine Wartelisten-Buchung hatte nie einen festen Platz und kostet nie.
+describe("BR1 - Warteliste stornieren ist kostenfrei", () => {
+  it("kurzfristige Absage von der Warteliste kostet nichts", () => {
+    expect(
+      ermittleStornoGebuehr({
+        status: BUCHUNG_STATUS.WARTEND,
+        tarifStornoFrei: false,
+        beginn,
+        jetzt: kurzVorher,
+      }),
+    ).toBe(0);
+  });
+
+  it("auch nach Kursbeginn kostenfrei, solange nicht bestaetigt", () => {
+    expect(
+      ermittleStornoGebuehr({
+        status: BUCHUNG_STATUS.WARTEND,
+        tarifStornoFrei: false,
+        beginn,
+        jetzt: new Date("2026-06-15T18:30:00Z"),
+      }),
+    ).toBe(0);
   });
 });
 

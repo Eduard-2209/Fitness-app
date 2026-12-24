@@ -182,46 +182,6 @@ export function tagesschluessel(beginn: Date): string {
   return tagesschluesselFormat.format(beginn);
 }
 
-export type KursplanGruppe<T> = { tag: string; termine: T[] };
-
-/** Fasst Termine nach Kalendertag zusammen, Reihenfolge bleibt erhalten. */
-export function gruppiereNachTag<T extends { beginn: Date }>(
-  termine: T[],
-): KursplanGruppe<T>[] {
-  const gruppen = new Map<string, T[]>();
-  for (const termin of termine) {
-    const schluessel = tagesschluessel(termin.beginn);
-    const vorhanden = gruppen.get(schluessel);
-    if (vorhanden) {
-      vorhanden.push(termin);
-    } else {
-      gruppen.set(schluessel, [termin]);
-    }
-  }
-  return [...gruppen.entries()].map(([tag, eintraege]) => ({
-    tag,
-    termine: eintraege,
-  }));
-}
-
-/**
- * Reihenfolge des Kursplans: kommende Termine zuerst (naechster oben),
- * vergangene danach (neuester zuerst).
- */
-export function sortiereKursplan<T extends { beginn: Date }>(
-  termine: T[],
-  stichtag: Date = new Date(),
-): T[] {
-  return [...termine].sort((a, b) => {
-    const aVergangen = a.beginn.getTime() < stichtag.getTime();
-    const bVergangen = b.beginn.getTime() < stichtag.getTime();
-    if (aVergangen !== bVergangen) return aVergangen ? 1 : -1;
-    return aVergangen
-      ? b.beginn.getTime() - a.beginn.getTime()
-      : a.beginn.getTime() - b.beginn.getTime();
-  });
-}
-
 /** Liegt der Termin vor dem Stichtag? */
 export function istVergangen(beginn: Date, stichtag: Date = new Date()): boolean {
   return beginn.getTime() < stichtag.getTime();
@@ -295,4 +255,137 @@ export function findeKonflikte<T extends KonfliktTermin>(
     }
   }
   return konflikte;
+}
+/** Ein gueltiger Tagesschluessel (yyyy-mm-dd). */
+export function istTagesschluessel(wert: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(wert)) return false;
+  const [jahr, monat, tag] = wert.split("-").map(Number);
+  const datum = new Date(Date.UTC(jahr, monat - 1, tag));
+  return (
+    datum.getUTCFullYear() === jahr &&
+    datum.getUTCMonth() === monat - 1 &&
+    datum.getUTCDate() === tag
+  );
+}
+
+/** Verschiebt einen Tagesschluessel um ganze Tage. */
+export function tagPlusTage(tag: string, tage: number): string {
+  const [jahr, monat, nummer] = tag.split("-").map(Number);
+  const datum = new Date(Date.UTC(jahr, monat - 1, nummer));
+  datum.setUTCDate(datum.getUTCDate() + tage);
+  return datum.toISOString().slice(0, 10);
+}
+
+/** Montag (yyyy-mm-dd) der Woche, in der der Tag liegt. */
+export function montagVon(tag: string): string {
+  const [jahr, monat, nummer] = tag.split("-").map(Number);
+  const datum = new Date(Date.UTC(jahr, monat - 1, nummer));
+  const wochentag = (datum.getUTCDay() + 6) % 7; // Montag = 0
+  return tagPlusTage(tag, -wochentag);
+}
+
+/** Montag (yyyy-mm-dd) der Woche eines Zeitpunkts (Europe/Berlin). */
+export function wochenBeginn(beginn: Date): string {
+  return montagVon(tagesschluessel(beginn));
+}
+
+/** Die sieben Tage Montag bis Sonntag einer Woche. */
+export function wocheTage(montag: string): string[] {
+  return Array.from({ length: 7 }, (_, index) => tagPlusTage(montag, index));
+}
+
+/** ISO-Kalenderwoche (1-53) eines Tages. */
+export function isoKalenderwoche(tag: string): number {
+  const [jahr, monat, nummer] = tag.split("-").map(Number);
+  const datum = new Date(Date.UTC(jahr, monat - 1, nummer));
+  const wochentag = (datum.getUTCDay() + 6) % 7; // Montag = 0
+  datum.setUTCDate(datum.getUTCDate() - wochentag + 3); // Donnerstag der Woche
+  const ersterDonnerstag = new Date(Date.UTC(datum.getUTCFullYear(), 0, 4));
+  const versatz = (ersterDonnerstag.getUTCDay() + 6) % 7;
+  ersterDonnerstag.setUTCDate(ersterDonnerstag.getUTCDate() - versatz + 3);
+  return (
+    1 +
+    Math.round((datum.getTime() - ersterDonnerstag.getTime()) / 604_800_000)
+  );
+}
+
+const uhrzeitSchluesselFormat = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Berlin",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Startzeit als HH:mm in Europe/Berlin, z. B. "18:00". */
+export function uhrzeitschluessel(beginn: Date): string {
+  return uhrzeitSchluesselFormat.format(beginn);
+}
+
+/**
+ * Fasst Termine eines Tages, die sich zeitlich ueberschneiden, zu Gruppen
+ * zusammen (jede Gruppe steht spaeter nebeneinander).
+ */
+export function gruppiereUeberschneidungen<T extends Kurszeitraum>(
+  termine: T[],
+): T[][] {
+  const sortiert = [...termine].sort(
+    (a, b) => a.beginn.getTime() - b.beginn.getTime(),
+  );
+  const gruppen: T[][] = [];
+  for (const termin of sortiert) {
+    const letzte = gruppen[gruppen.length - 1];
+    if (
+      letzte &&
+      letzte.some((vorhanden) => ueberschneidenSich(vorhanden, termin))
+    ) {
+      letzte.push(termin);
+    } else {
+      gruppen.push([termin]);
+    }
+  }
+  return gruppen;
+}
+
+export type Wochenraster<T> = {
+  /** Sieben Tagesschluessel, Montag bis Sonntag. */
+  tage: string[];
+  /** Sortierte Startzeiten (HH:mm), die in der Woche vorkommen. */
+  zeiten: string[];
+  /** zellen[zeile][tag]: ueberlappende Termine oder null. */
+  zellen: (T[] | null)[][];
+};
+
+/**
+ * Baut das Wochenraster: Tage als Spalten, Startzeiten als Zeilen. Termine,
+ * die sich ueberschneiden, landen in derselben Zelle (nebeneinander).
+ */
+export function baueWochenraster<T extends Kurszeitraum>(
+  montag: string,
+  termine: T[],
+): Wochenraster<T> {
+  const tage = wocheTage(montag);
+  const spalte = new Map(tage.map((tag, index) => [tag, index] as const));
+  const proTag: T[][] = tage.map(() => []);
+  for (const termin of termine) {
+    const index = spalte.get(tagesschluessel(termin.beginn));
+    if (index !== undefined) proTag[index].push(termin);
+  }
+  const gruppenProTag = proTag.map((liste) =>
+    gruppiereUeberschneidungen(liste),
+  );
+  const zeiten = [
+    ...new Set(
+      gruppenProTag.flatMap((gruppen) =>
+        gruppen.map((gruppe) => uhrzeitschluessel(gruppe[0].beginn)),
+      ),
+    ),
+  ].sort();
+  const zellen = zeiten.map((zeit) =>
+    gruppenProTag.map(
+      (gruppen) =>
+        gruppen.find(
+          (gruppe) => uhrzeitschluessel(gruppe[0].beginn) === zeit,
+        ) ?? null,
+    ),
+  );
+  return { tage, zeiten, zellen };
 }

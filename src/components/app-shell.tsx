@@ -1,7 +1,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
 import { NavLinks } from "@/components/nav-links";
+import { Badge } from "@/components/ui";
 import { ladeMitglied } from "@/lib/mitglieder";
+import { anzeigeMitgliedschaft } from "@/lib/mitgliedschaft";
 import { leseSitzung, type Sitzung } from "@/lib/sitzung";
 import { rolleWechselnAction } from "@/app/start/actions";
 
@@ -67,15 +70,25 @@ async function Angemeldet({ sitzung }: { sitzung: Sitzung }) {
   }
 
   const mitglied = await ladeMitglied(sitzung.mitgliedNr);
+  // Aktueller Tarif haengt vom Datum ab; connection() haelt die Kopfzeile
+  // dynamisch (sonst verbietet Next 16 das new Date() beim Prerender).
+  await connection();
+  const anzeige = mitglied
+    ? anzeigeMitgliedschaft(mitglied.mitgliedschaften, new Date())
+    : null;
+  const tarifName = anzeige?.zeile?.tarif.name;
   return (
     <Link
       href={`/mitglieder/${encodeURIComponent(sitzung.mitgliedNr)}`}
-      className="text-sm text-tinte-500 hover:text-akzent-600"
+      className="inline-flex items-center gap-2 text-sm text-tinte-500 hover:text-akzent-600"
     >
-      Angemeldet als{" "}
-      <span className="font-medium text-tinte-900 underline-offset-4 hover:underline">
-        {mitglied?.name ?? sitzung.mitgliedNr}
+      <span>
+        Angemeldet als{" "}
+        <span className="font-medium text-tinte-900 underline-offset-4 hover:underline">
+          {mitglied?.name ?? sitzung.mitgliedNr}
+        </span>
       </span>
+      {tarifName ? <Badge farbe="neutral">{tarifName}</Badge> : null}
     </Link>
   );
 }

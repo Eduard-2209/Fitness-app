@@ -55,6 +55,19 @@ export function formatiereUhrzeit(wert: Date | string): string {
   return uhrzeitFormat.format(d);
 }
 
+const tagKurzFormat = new Intl.DateTimeFormat("de-DE", {
+  weekday: "short",
+  day: "2-digit",
+  month: "2-digit",
+  timeZone: "Europe/Berlin",
+});
+
+/** Kurzer Wochentag mit Datum, z. B. "Mo, 22.12.". */
+export function formatiereTagKurz(wert: Date | string): string {
+  const d = typeof wert === "string" ? new Date(wert) : wert;
+  return tagKurzFormat.format(d);
+}
+
 /** Tag mit Wochentag in Europe/Berlin, z. B. "Mo, 15.06.2026". */
 export function formatiereTag(wert: Date | string): string {
   const d = typeof wert === "string" ? new Date(wert) : wert;

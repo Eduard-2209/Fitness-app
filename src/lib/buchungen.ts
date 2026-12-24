@@ -64,7 +64,12 @@ export async function ladeBuchung(buchungId: number) {
 export async function listeEigeneBuchungen(mitgliedNr: string) {
   return prisma.buchung.findMany({
     where: { mitgliedNr, status: { in: [...BUCHUNG_AKTIV_STATUS] } },
-    select: { id: true, kursterminId: true, status: true },
+    select: {
+      id: true,
+      kursterminId: true,
+      status: true,
+      benachrichtigtAm: true,
+    },
   });
 }
 
@@ -379,6 +384,7 @@ export async function storniereBuchung(
       jetzt,
     );
     const gebuehr = ermittleStornoGebuehr({
+      status: buchung.status,
       tarifStornoFrei: mitgliedschaft?.tarif.stornoFrei ?? false,
       beginn: buchung.kurstermin.beginn,
       jetzt,

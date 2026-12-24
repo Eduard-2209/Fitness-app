@@ -4,18 +4,24 @@ import {
   MAX_KURS_DAUER_MINUTEN,
   MAX_PLAETZE_MAX,
   alsZeitpunkt,
+  baueWochenraster,
   findeKonflikte,
-  gruppiereNachTag,
+  gruppiereUeberschneidungen,
+  isoKalenderwoche,
   istKursDauer,
   istKursFormat,
+  istTagesschluessel,
   istVergangen,
   kursEnde,
+  montagVon,
   normalisiereRaum,
   pruefeKurstermin,
   qualifikationsSchluessel,
-  sortiereKursplan,
+  tagPlusTage,
   tagesschluessel,
   ueberschneidenSich,
+  wocheTage,
+  wochenBeginn,
   type KonfliktKandidat,
   type KursterminEingabe,
 } from "./kurstermine";
@@ -201,37 +207,6 @@ describe("tagesschluessel", () => {
   });
 });
 
-describe("gruppiereNachTag", () => {
-  it("fasst Termine desselben Tages zusammen und behaelt die Reihenfolge", () => {
-    const termine = [
-      { id: 1, beginn: new Date(2026, 5, 15, 9, 0) },
-      { id: 2, beginn: new Date(2026, 5, 15, 18, 0) },
-      { id: 3, beginn: new Date(2026, 5, 16, 10, 0) },
-    ];
-    const gruppen = gruppiereNachTag(termine);
-    expect(gruppen.map((gruppe) => gruppe.tag)).toEqual([
-      "2026-06-15",
-      "2026-06-16",
-    ]);
-    expect(gruppen[0].termine.map((termin) => termin.id)).toEqual([1, 2]);
-    expect(gruppen[1].termine.map((termin) => termin.id)).toEqual([3]);
-  });
-});
-
-describe("sortiereKursplan", () => {
-  it("stellt kommende Termine vor vergangene", () => {
-    const jetzt = new Date(2026, 5, 15, 12, 0);
-    const termine = [
-      { id: "alt", beginn: new Date(2026, 5, 10, 10, 0) },
-      { id: "bald", beginn: new Date(2026, 5, 16, 10, 0) },
-      { id: "spaeter", beginn: new Date(2026, 5, 20, 10, 0) },
-      { id: "vorhin", beginn: new Date(2026, 5, 15, 9, 0) },
-    ];
-    expect(sortiereKursplan(termine, jetzt).map((termin) => termin.id)).toEqual(
-      ["bald", "spaeter", "vorhin", "alt"],
-    );
-  });
-});
 
 describe("istVergangen", () => {
   it("erkennt einen Termin vor dem Stichtag", () => {
@@ -398,5 +373,86 @@ describe("findeKonflikte", () => {
         vorhandene,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("Wochenraster", () => {
+  const montag = "2026-12-21";
+
+  it("kennt Montag und die sieben Tage", () => {
+    expect(montagVon("2026-12-24")).toBe("2026-12-21");
+    expect(tagPlusTage("2026-12-21", 6)).toBe("2026-12-27");
+    expect(wocheTage(montag)).toEqual([
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+      "2026-12-24",
+      "2026-12-25",
+      "2026-12-26",
+      "2026-12-27",
+    ]);
+  });
+
+  it("erkennt gueltige Tagesschluessel", () => {
+    expect(istTagesschluessel("2026-12-21")).toBe(true);
+    expect(istTagesschluessel("2026-2-1")).toBe(false);
+    expect(istTagesschluessel("2026-02-31")).toBe(false);
+    expect(istTagesschluessel("quatsch")).toBe(false);
+  });
+
+  it("berechnet die ISO-Kalenderwoche", () => {
+    expect(isoKalenderwoche("2026-01-01")).toBe(1);
+    expect(isoKalenderwoche("2025-12-29")).toBe(1);
+    expect(isoKalenderwoche("2026-01-05")).toBe(2);
+  });
+
+  it("legt den Wochenbeginn eines Zeitpunkts fest", () => {
+    expect(wochenBeginn(new Date(2026, 11, 24, 12, 0))).toBe("2026-12-21");
+    expect(wochenBeginn(new Date(2026, 11, 21, 12, 0))).toBe("2026-12-21");
+  });
+
+  it("gruppiert ueberlappende Termine", () => {
+    const um = (stunde: number, minute = 0) =>
+      new Date(2026, 11, 22, stunde, minute);
+    expect(
+      gruppiereUeberschneidungen([
+        { beginn: um(18), dauerMinuten: 60 },
+        { beginn: um(18), dauerMinuten: 60 },
+      ]).map((gruppe) => gruppe.length),
+    ).toEqual([2]);
+    expect(
+      gruppiereUeberschneidungen([
+        { beginn: um(18), dauerMinuten: 60 },
+        { beginn: um(19), dauerMinuten: 60 },
+      ]).map((gruppe) => gruppe.length),
+    ).toEqual([1, 1]);
+    expect(
+      gruppiereUeberschneidungen([
+        { beginn: um(18), dauerMinuten: 90 },
+        { beginn: um(18, 30), dauerMinuten: 60 },
+      ]).map((gruppe) => gruppe.length),
+    ).toEqual([2]);
+  });
+
+  it("baut das Raster mit Tagen als Spalten und Startzeiten als Zeilen", () => {
+    const termin = {
+      id: 1,
+      beginn: new Date(2026, 11, 22, 18, 0),
+      dauerMinuten: 60,
+    };
+    const raster = baueWochenraster(montag, [termin]);
+    expect(raster.tage).toHaveLength(7);
+    expect(raster.zeiten).toEqual(["18:00"]);
+    expect(raster.zellen[0][1]).toEqual([termin]);
+    expect(raster.zellen[0][0]).toBeNull();
+  });
+
+  it("ignoriert Termine ausserhalb der Woche", () => {
+    const termin = {
+      id: 9,
+      beginn: new Date(2026, 11, 30, 10, 0),
+      dauerMinuten: 60,
+    };
+    expect(baueWochenraster(montag, [termin]).zeiten).toEqual([]);
   });
 });

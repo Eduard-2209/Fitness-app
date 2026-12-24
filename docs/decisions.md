@@ -217,3 +217,64 @@ Grundlage in `docs/architecture.md`.
   einem Neustart des Dev-Servers registriert; vorher kommt die Action als
   `undefined` an (`Cannot read ... '$$FORM_ACTION'`). Bei so einem Fehler den
   Dev-Server einmal neu starten.
+
+## 2026-12-24 - Kursplan als Wochenansicht (Feature F-002)
+
+- **Anlass:** Die Tagesliste des Kursplans wurde mit wachsendem Datenbestand
+  unuebersichtlich.
+- **Entscheidung:** Der Kursplan zeigt jetzt ein Wochenraster: oben die Tage
+  Montag bis Sonntag, links die Uhrzeiten. Geoeffnet wird immer die aktuelle
+  Woche; zwei Tasten springen eine Woche vor und zurueck, "Heute" fuehrt zur
+  aktuellen Woche. Wochen ohne Termine zeigen einen Hinweis statt eines leeren
+  Rasters.
+- **Regeln ohne Datenbank:** Neue reine Funktionen in `src/lib/kurstermine.ts`
+  (`wochenBeginn`, `montagVon`, `wocheTage`, `tagPlusTage`, `isoKalenderwoche`,
+  `istTagesschluessel`, `gruppiereUeberschneidungen`, `baueWochenraster`).
+  `baueWochenraster` legt Tage als Spalten und die tatsaechlichen Startzeiten
+  als Zeilen an; Termine, die sich zeitlich ueberschneiden, landen in derselben
+  Zelle (nebeneinander, bei Platzmangel untereinander).
+- **Oberflaeche:** Neue Komponente `src/components/wochenplan.tsx` mit
+  Terminkarten (Kurs, Zeit, Trainer, Raum/Live-Stream, Belegung) und den
+  gewohnten Aktionen (Mitglied: buchen/stornieren/Platz bestaetigen, Admin: Link
+  zum Termin).
+- **Aufgeraeumt:** Die alte Tagesansicht (`gruppiereNachTag`, `sortiereKursplan`)
+  wurde samt Tests entfernt.
+- **Tests:** `src/lib/kurstermine.test.ts` deckt Wochenberechnung, Raster und
+  Ueberschneidungsgruppen ab.
+
+## 2026-12-24 - Warteliste: Platz bestaetigen und kostenfreies Absagen (F-003/F-004)
+
+- **Anlass:** (a) Ein nachgerueckter Wartelistenplatz liess sich nur im eigenen
+  Profil bestaetigen, nicht im Kursplan. (b) Eine Wartelisten-Buchung kostete
+  beim Absagen 8 EUR, obwohl nie ein fester Platz bestaetigt war.
+- **Entscheidung:** Im Kursplan steht bei einer benachrichtigten
+  Wartelisten-Buchung der Knopf "Platz bestaetigen" (dieselbe serverseitig
+  abgesicherte Action wie im Profil, `wartelisteBestaetigenAction`).
+  `ermittleStornoGebuehr` bekommt den Buchungsstatus und liefert fuer Status
+  `wartend` immer 0. **Warum:** Wer nie einen festen Platz hatte, soll nichts
+  zahlen; das passt zur Premium-Regel (dort ebenfalls kostenfrei).
+- **Hinweis (SPEC):** Das ist eine Praezisierung von BR1 (Wartelisten
+  ausgenommen); die SPEC.md wurde bewusst nicht geaendert.
+- **Tests:** `src/lib/storno.test.ts` deckt den Wartelisten-Fall ab.
+
+## 2026-12-24 - Mitgliederliste nach Tarif-Kacheln und Tarif in der Kopfzeile (F-001)
+
+- **Anlass:** Die Mitgliederliste als Tabelle war wenig uebersichtlich; gewuenscht
+  war eine Aufteilung nach den drei Tarifen, und der eigene Tarif soll oben
+  rechts sichtbar sein.
+- **Entscheidung:** Die Liste zeigt drei Kacheln (Basic, Plus, Premium). Beim
+  Admin stehen oben die aktiven Mitglieder; darunter folgt - nur wenn es welche
+  gibt - die Ueberschrift "Nicht aktive Tarife" mit denselben drei Kacheln fuer
+  pausierte und geplante Mitgliedschaften. Die Anmeldeseite nutzt dieselben drei
+  Kacheln mit allen Mitgliedern (jeder muss sich anmelden koennen). Die Kopfzeile
+  zeigt neben dem Namen den aktuellen Tarif als Badge.
+- **Regeln ohne Datenbank:** Neue Funktionen in `src/lib/mitgliedschaft.ts`
+  (`istMitgliedschaftAktiv`, `gruppiereNachTarif`). Aktiv heisst: gueltige
+  Mitgliedschaft mit Status `aktiv`; pausiert und geplant zaehlen als nicht aktiv.
+- **Oberflaeche:** Neue Komponente `src/components/tarif-kacheln.tsx` (gemeinsame
+  Kachel-Optik, Mitglieder-Darstellung kommt von der jeweiligen Seite).
+- **Hinweis (Tooling):** Die Kopfzeile nutzt `new Date()` fuer den aktuellen
+  Tarif; in Next 16 (Cache Components) ist dafuer ein `await connection()` noetig,
+  sonst bricht das Prerender ab.
+- **Tests:** `src/lib/mitgliedschaft.test.ts` deckt Aktiv-Erkennung und
+  Tarif-Gruppierung ab.

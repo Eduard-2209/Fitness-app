@@ -12,7 +12,11 @@ import {
   formatiereUhrzeit,
 } from "@/lib/format";
 import { listeBuchungenFuerMitglied } from "@/lib/buchungen";
-import { BUCHUNG_STATUS, benachrichtigungAbgelaufen } from "@/lib/buchung";
+import {
+  BUCHUNG_STATUS,
+  benachrichtigungAbgelaufen,
+  istBuchungStatus,
+} from "@/lib/buchung";
 import { ermittleStornoGebuehr } from "@/lib/storno";
 import {
   buchungStornierenAction,
@@ -283,6 +287,9 @@ export default async function MitgliedProfil({
                         aktion={buchungStornierenAction}
                         buchungId={buchung.id}
                         gebuehrCent={ermittleStornoGebuehr({
+                          status: istBuchungStatus(buchung.status)
+                            ? buchung.status
+                            : BUCHUNG_STATUS.STORNIERT,
                           tarifStornoFrei: zeile?.tarif.stornoFrei ?? false,
                           beginn: buchung.kurstermin.beginn,
                           jetzt: stichtag,

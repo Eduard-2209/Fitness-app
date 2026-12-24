@@ -1,9 +1,18 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Plus, Users } from "lucide-react";
-import { listeMitglieder } from "@/lib/mitglieder";
+import {
+  listeMitglieder,
+  listeTarife,
+  type MitgliedMitAnzeige,
+} from "@/lib/mitglieder";
 import { formatiereDatum } from "@/lib/format";
-import { Badge, Button, Card, LeererZustand, PageHeader } from "@/components/ui";
+import {
+  gruppiereNachTarif,
+  istMitgliedschaftAktiv,
+} from "@/lib/mitgliedschaft";
+import { Badge, Button, LeererZustand, PageHeader } from "@/components/ui";
+import { TarifKacheln } from "@/components/tarif-kacheln";
 import { erfordereBereich } from "@/lib/sitzung";
 
 export const instant = false;
@@ -12,13 +21,29 @@ export default async function MitgliederSeite() {
   await connection();
   await erfordereBereich("mitglieder");
   const stichtag = new Date();
-  const mitglieder = await listeMitglieder(stichtag);
+  const [mitglieder, tarife] = await Promise.all([
+    listeMitglieder(stichtag),
+    listeTarife(),
+  ]);
+
+  const aktive = mitglieder.filter((mitglied) =>
+    istMitgliedschaftAktiv(mitglied.anzeige),
+  );
+  const inaktive = mitglieder.filter(
+    (mitglied) => !istMitgliedschaftAktiv(mitglied.anzeige),
+  );
+  const tarifOptionen = tarife.map((tarif) => ({
+    id: tarif.id,
+    name: tarif.name,
+  }));
+  const gruppenAktiv = gruppiereNachTarif(aktive, tarifOptionen);
+  const gruppenInaktiv = gruppiereNachTarif(inaktive, tarifOptionen);
 
   return (
     <>
       <PageHeader
         titel="Mitglieder"
-        beschreibung="Alle Mitglieder mit Tarif und Status. Tarif wechseln und Pausen steuerst du im Profil."
+        beschreibung="Alle Mitglieder nach Tarif. Tarif wechseln und Pausen steuerst du im Profil."
         aktion={
           <Link href="/mitglieder/neu">
             <Button>
@@ -33,7 +58,7 @@ export default async function MitgliederSeite() {
         <LeererZustand
           icon={<Users className="size-6" aria-hidden />}
           titel="Noch keine Mitglieder"
-          beschreibung="Sobald du das erste Mitglied anlegst, erscheint es hier mit Tarif und Status."
+          beschreibung="Sobald du das erste Mitglied anlegst, erscheint es hier nach Tarif sortiert."
           aktion={
             <Link href="/mitglieder/neu">
               <Button>
@@ -44,78 +69,65 @@ export default async function MitgliederSeite() {
           }
         />
       ) : (
-        <Card className="overflow-hidden">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-stein-200 text-left text-xs uppercase tracking-wide text-tinte-500">
-                <th className="px-5 py-3 font-medium">Name</th>
-                <th className="px-5 py-3 font-medium">Nummer</th>
-                <th className="px-5 py-3 font-medium">Tarif</th>
-                <th className="px-5 py-3 font-medium">Status</th>
-                <th className="px-5 py-3 text-right font-medium">Gueltig ab</th>
-              </tr>
-            </thead>
-            <tbody>
-              {mitglieder.map((mitglied) => {
-                const zeile = mitglied.anzeige.zeile;
-                const geplant = mitglied.anzeige.art === "geplant";
-                return (
-                  <tr
-                    key={mitglied.mitgliedNr}
-                    className="border-b border-stein-200/70 last:border-0 hover:bg-stein-100/60"
-                  >
-                    <td className="px-5 py-4">
-                      <Link
-                        href={`/mitglieder/${encodeURIComponent(mitglied.mitgliedNr)}`}
-                        className="font-medium text-tinte-900 underline-offset-4 hover:text-akzent-600 hover:underline"
-                      >
-                        {mitglied.name}
-                      </Link>
-                    </td>
-                    <td className="px-5 py-4 text-tinte-500 tnum">
-                      {mitglied.mitgliedNr}
-                    </td>
-                    <td className="px-5 py-4">
-                      {zeile ? (
-                        <span className="inline-flex flex-wrap items-center gap-2">
-                          <Badge farbe="neutral">{zeile.tarif.name}</Badge>
-                          {geplant ? (
-                            <span className="text-xs text-tinte-500">
-                              ab {formatiereDatum(zeile.gueltigAb)}
-                            </span>
-                          ) : null}
-                        </span>
-                      ) : (
-                        <span className="text-tinte-300">-</span>
-                      )}
-                    </td>
-                    <td className="px-5 py-4">
-                      {zeile ? (
-                        geplant ? (
-                          <Badge farbe="geplant">Nicht aktiv</Badge>
-                        ) : (
-                          <Badge
-                            farbe={
-                              zeile.status === "pausiert" ? "pausiert" : "aktiv"
-                            }
-                          >
-                            {zeile.status === "pausiert" ? "pausiert" : "aktiv"}
-                          </Badge>
-                        )
-                      ) : (
-                        <span className="text-tinte-300">-</span>
-                      )}
-                    </td>
-                    <td className="px-5 py-4 text-right text-tinte-700 tnum">
-                      {zeile ? formatiereDatum(zeile.gueltigAb) : "-"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </Card>
+        <>
+          <TarifKacheln
+            gruppen={gruppenAktiv}
+            leerText="Keine aktiven Mitglieder in diesem Tarif."
+            renderMitglied={(mitglied) => (
+              <MitgliedZeile mitglied={mitglied} />
+            )}
+          />
+
+          {inaktive.length > 0 ? (
+            <section className="mt-12">
+              <h2 className="mb-4 text-xl font-semibold text-tinte-900">
+                Nicht aktive Tarife
+              </h2>
+              <TarifKacheln
+                gruppen={gruppenInaktiv}
+                leerText="Keine inaktiven Mitglieder in diesem Tarif."
+                renderMitglied={(mitglied) => (
+                  <MitgliedZeile mitglied={mitglied} />
+                )}
+              />
+            </section>
+          ) : null}
+        </>
       )}
     </>
+  );
+}
+
+function MitgliedZeile({ mitglied }: { mitglied: MitgliedMitAnzeige }) {
+  const zeile = mitglied.anzeige.zeile;
+  const geplant = mitglied.anzeige.art === "geplant";
+  const pausiert = zeile?.status === "pausiert";
+
+  return (
+    <Link
+      href={`/mitglieder/${encodeURIComponent(mitglied.mitgliedNr)}`}
+      className="flex items-center justify-between gap-3 px-5 py-4 transition hover:bg-stein-100/70"
+    >
+      <span className="flex flex-col">
+        <span className="font-medium text-tinte-900">{mitglied.name}</span>
+        <span className="text-sm text-tinte-500 tnum">
+          {mitglied.mitgliedNr}
+        </span>
+      </span>
+      <span className="flex flex-col items-end gap-1">
+        {geplant ? (
+          <Badge farbe="geplant">Nicht aktiv</Badge>
+        ) : (
+          <Badge farbe={pausiert ? "pausiert" : "aktiv"}>
+            {pausiert ? "pausiert" : "aktiv"}
+          </Badge>
+        )}
+        {geplant && zeile ? (
+          <span className="text-xs text-tinte-500">
+            ab {formatiereDatum(zeile.gueltigAb)}
+          </span>
+        ) : null}
+      </span>
+    </Link>
   );
 }

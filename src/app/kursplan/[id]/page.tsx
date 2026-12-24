@@ -173,6 +173,7 @@ export default async function KursterminSeite({
                         aktion={buchungStornierenAction}
                         buchungId={buchung.id}
                         gebuehrCent={ermittleStornoGebuehr({
+                          status: BUCHUNG_STATUS.GEBUCHT,
                           tarifStornoFrei:
                             aktuelleMitgliedschaft(
                               buchung.mitglied.mitgliedschaften,
@@ -272,6 +273,7 @@ export default async function KursterminSeite({
                           aktion={buchungStornierenAction}
                           buchungId={buchung.id}
                           gebuehrCent={ermittleStornoGebuehr({
+                            status: BUCHUNG_STATUS.WARTEND,
                             tarifStornoFrei:
                               aktuelleMitgliedschaft(
                                 buchung.mitglied.mitgliedschaften,

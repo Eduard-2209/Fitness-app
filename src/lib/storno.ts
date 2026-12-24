@@ -21,14 +21,18 @@ export function istKurzfristig(beginn: Date, jetzt: Date): boolean {
 }
 
 /**
- * BR1: Stornogebuehr in Cent. Premium (stornoFrei) zahlt nie; sonst kostet nur
- * eine Absage weniger als 2 Stunden vor Kursbeginn den fixen Betrag.
+ * BR1: Stornogebuehr in Cent. Eine Wartelisten-Buchung (Status wartend) hatte
+ * noch keinen festen Platz und kostet beim Absagen nie; Premium (stornoFrei)
+ * zahlt nie; sonst kostet nur eine Absage weniger als 2 Stunden vor Kursbeginn
+ * den fixen Betrag.
  */
 export function ermittleStornoGebuehr(input: {
+  status: BuchungStatus;
   tarifStornoFrei: boolean;
   beginn: Date;
   jetzt: Date;
 }): number {
+  if (input.status === BUCHUNG_STATUS.WARTEND) return 0;
   if (input.tarifStornoFrei) return 0;
   return istKurzfristig(input.beginn, input.jetzt) ? STORNO_GEBUEHR_CENT : 0;
 }

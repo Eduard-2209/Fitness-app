@@ -4,7 +4,9 @@ import {
   aktuelleMitgliedschaft,
   anzeigeMitgliedschaft,
   decktAb,
+  gruppiereNachTarif,
   istKuenftig,
+  istMitgliedschaftAktiv,
   planeTarifwechsel,
   statusNachPause,
   type MitgliedschaftsZeile,
@@ -162,5 +164,79 @@ describe("istKuenftig", () => {
 
   it("erkennt eine bereits laufende Zeile nicht als kuenftig", () => {
     expect(istKuenftig(zeile({ gueltigAb: new Date("2026-01-01T00:00:00Z") }), stichtag)).toBe(false);
+  });
+});
+
+describe("istMitgliedschaftAktiv", () => {
+  const stichtag = new Date("2026-06-15T00:00:00Z");
+
+  it("aktiv zaehlt als aktiv", () => {
+    const anzeige = anzeigeMitgliedschaft(
+      [zeile({ status: MITGLIEDSCHAFT_STATUS.AKTIV })],
+      stichtag,
+    );
+    expect(istMitgliedschaftAktiv(anzeige)).toBe(true);
+  });
+
+  it("pausiert, geplant und keine zaehlen als nicht aktiv", () => {
+    expect(
+      istMitgliedschaftAktiv(
+        anzeigeMitgliedschaft(
+          [zeile({ status: MITGLIEDSCHAFT_STATUS.PAUSIERT })],
+          stichtag,
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      istMitgliedschaftAktiv(
+        anzeigeMitgliedschaft(
+          [zeile({ gueltigAb: new Date("2026-09-01T00:00:00Z") })],
+          stichtag,
+        ),
+      ),
+    ).toBe(false);
+    expect(istMitgliedschaftAktiv({ art: "keine", zeile: null })).toBe(false);
+  });
+});
+
+describe("gruppiereNachTarif", () => {
+  const stichtag = new Date("2026-06-15T00:00:00Z");
+  const tarife = [
+    { id: 1, name: "Basic" },
+    { id: 2, name: "Plus" },
+    { id: 3, name: "Premium" },
+  ];
+  const mitglied = (mitgliedNr: string, tarifId: number) => ({
+    mitgliedNr,
+    anzeige: anzeigeMitgliedschaft([zeile({ tarifId })], stichtag),
+  });
+
+  it("verteilt Mitglieder in der Tarif-Reihenfolge", () => {
+    const gruppen = gruppiereNachTarif(
+      [mitglied("M-1", 3), mitglied("M-2", 1), mitglied("M-3", 3)],
+      tarife,
+    );
+    expect(gruppen.map((gruppe) => gruppe.name)).toEqual([
+      "Basic",
+      "Plus",
+      "Premium",
+    ]);
+    expect(gruppen[0].mitglieder.map((m) => m.mitgliedNr)).toEqual(["M-2"]);
+    expect(gruppen[1].mitglieder).toEqual([]);
+    expect(gruppen[2].mitglieder.map((m) => m.mitgliedNr)).toEqual([
+      "M-1",
+      "M-3",
+    ]);
+  });
+
+  it("laesst Mitglieder ohne passenden Tarif aus", () => {
+    const ohne = {
+      mitgliedNr: "M-9",
+      anzeige: { art: "keine" as const, zeile: null },
+    };
+    const gruppen = gruppiereNachTarif([ohne], tarife);
+    expect(gruppen.every((gruppe) => gruppe.mitglieder.length === 0)).toBe(
+      true,
+    );
   });
 });

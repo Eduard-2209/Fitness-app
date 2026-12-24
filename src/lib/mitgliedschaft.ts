@@ -137,3 +137,44 @@ export function statusNachPause(pausieren: boolean): MitgliedschaftStatus {
     ? MITGLIEDSCHAFT_STATUS.PAUSIERT
     : MITGLIEDSCHAFT_STATUS.AKTIV;
 }
+
+/** Eine Kachel: alle Mitglieder eines Tarifs (fuer die Mitgliederliste). */
+export type TarifGruppe<T> = {
+  tarifId: number;
+  name: string;
+  mitglieder: T[];
+};
+
+/**
+ * Ist die Mitgliedschaft am Stichtag aktiv? Pausiert und geplant zaehlen als
+ * nicht aktiv (Aufteilung der Mitgliederliste in aktive/inaktive Tarife).
+ */
+export function istMitgliedschaftAktiv(
+  anzeige: MitgliedschaftsAnzeige<MitgliedschaftsZeile>,
+): boolean {
+  return (
+    anzeige.art === "aktiv" &&
+    anzeige.zeile.status === MITGLIEDSCHAFT_STATUS.AKTIV
+  );
+}
+
+/**
+ * Verteilt Mitglieder auf die Tarif-Kacheln (Reihenfolge wie uebergeben).
+ * Mitglieder ohne passenden Tarif werden ausgelassen.
+ */
+export function gruppiereNachTarif<
+  T extends { anzeige: MitgliedschaftsAnzeige<MitgliedschaftsZeile> },
+>(mitglieder: T[], tarife: { id: number; name: string }[]): TarifGruppe<T>[] {
+  const gruppen: TarifGruppe<T>[] = tarife.map((tarif) => ({
+    tarifId: tarif.id,
+    name: tarif.name,
+    mitglieder: [],
+  }));
+  const nachId = new Map(gruppen.map((gruppe) => [gruppe.tarifId, gruppe]));
+  for (const mitglied of mitglieder) {
+    const tarifId = mitglied.anzeige.zeile?.tarifId;
+    if (tarifId === undefined) continue;
+    nachId.get(tarifId)?.mitglieder.push(mitglied);
+  }
+  return gruppen;
+}
