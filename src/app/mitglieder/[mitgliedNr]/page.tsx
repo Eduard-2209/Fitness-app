@@ -13,8 +13,13 @@ import {
 } from "@/lib/format";
 import { listeBuchungenFuerMitglied } from "@/lib/buchungen";
 import { BUCHUNG_STATUS, benachrichtigungAbgelaufen } from "@/lib/buchung";
-import { wartelisteBestaetigenAction } from "@/app/buchungen/actions";
+import { ermittleStornoGebuehr } from "@/lib/storno";
+import {
+  buchungStornierenAction,
+  wartelisteBestaetigenAction,
+} from "@/app/buchungen/actions";
 import { Badge, Button, Card, PageHeader } from "@/components/ui";
+import { StornoKnopf } from "@/components/storno-knopf";
 import {
   pauseUmschaltenAction,
   tarifWechselnAction,
@@ -274,6 +279,15 @@ export default async function MitgliedProfil({
                           </Button>
                         </form>
                       ) : null}
+                      <StornoKnopf
+                        aktion={buchungStornierenAction}
+                        buchungId={buchung.id}
+                        gebuehrCent={ermittleStornoGebuehr({
+                          tarifStornoFrei: zeile?.tarif.stornoFrei ?? false,
+                          beginn: buchung.kurstermin.beginn,
+                          jetzt: stichtag,
+                        })}
+                      />
                     </div>
                   </td>
                 </tr>

@@ -13,9 +13,15 @@ import { Badge, Button, Card, LeererZustand, PageHeader } from "@/components/ui"
 import { cn } from "@/lib/cn";
 import { BUCHUNG_STATUS, benachrichtigungAbgelaufen } from "@/lib/buchung";
 import { listeEigeneBuchungen } from "@/lib/buchungen";
+import { istTarifStornoFrei } from "@/lib/mitglieder";
+import { ermittleStornoGebuehr } from "@/lib/storno";
 import { erfordereBereich } from "@/lib/sitzung";
 import { BuchenKnopf } from "@/components/buchen-knopf";
-import { buchungAnlegenAction } from "@/app/buchungen/actions";
+import { StornoKnopf } from "@/components/storno-knopf";
+import {
+  buchungAnlegenAction,
+  buchungStornierenAction,
+} from "@/app/buchungen/actions";
 
 export const instant = false;
 
@@ -31,10 +37,15 @@ export default async function KursplanSeite() {
       ? new Map(
           (await listeEigeneBuchungen(sitzung.mitgliedNr)).map((buchung) => [
             buchung.kursterminId,
-            buchung.status,
+            { id: buchung.id, status: buchung.status },
           ]),
         )
-      : new Map<number, string>();
+      : new Map<number, { id: number; status: string }>();
+  // BR1: fuer die Stornogebuehr je Zeile zaehlt der Tarif des Mitglieds.
+  const stornoFrei =
+    sitzung.rolle === "mitglied"
+      ? await istTarifStornoFrei(sitzung.mitgliedNr, stichtag)
+      : false;
 
   return (
     <>
@@ -103,7 +114,7 @@ export default async function KursplanSeite() {
                         </th>
                         {!istAdmin ? (
                           <th className="px-5 py-3 text-right font-medium">
-                            Buchen
+                            Buchen / Stornieren
                           </th>
                         ) : null}
                       </tr>
@@ -129,7 +140,7 @@ export default async function KursplanSeite() {
                             ),
                         ).length;
                         const voll = belegt + reserviert >= termin.maxPlaetze;
-                        const eigeneStatus = eigeneBuchungen.get(termin.id);
+                        const eigene = eigeneBuchungen.get(termin.id);
                         return (
                           <tr
                             key={termin.id}
@@ -187,18 +198,31 @@ export default async function KursplanSeite() {
                             </td>
                             {!istAdmin ? (
                               <td className="px-5 py-4 text-right">
-                                {eigeneStatus ? (
-                                  <Badge
-                                    farbe={
-                                      eigeneStatus === BUCHUNG_STATUS.WARTEND
-                                        ? "geplant"
-                                        : "aktiv"
-                                    }
-                                  >
-                                    {eigeneStatus === BUCHUNG_STATUS.WARTEND
-                                      ? "Warteliste"
-                                      : "Gebucht"}
-                                  </Badge>
+                                {eigene ? (
+                                  <div className="flex items-center justify-end gap-2">
+                                    <Badge
+                                      farbe={
+                                        eigene.status === BUCHUNG_STATUS.WARTEND
+                                          ? "geplant"
+                                          : "aktiv"
+                                      }
+                                    >
+                                      {eigene.status === BUCHUNG_STATUS.WARTEND
+                                        ? "Warteliste"
+                                        : "Gebucht"}
+                                    </Badge>
+                                    {!vergangen ? (
+                                      <StornoKnopf
+                                        aktion={buchungStornierenAction}
+                                        buchungId={eigene.id}
+                                        gebuehrCent={ermittleStornoGebuehr({
+                                          tarifStornoFrei: stornoFrei,
+                                          beginn: termin.beginn,
+                                          jetzt: stichtag,
+                                        })}
+                                      />
+                                    ) : null}
+                                  </div>
                                 ) : vergangen ? (
                                   <span className="text-tinte-300">-</span>
                                 ) : (

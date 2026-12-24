@@ -99,8 +99,58 @@ async function main() {
     });
   }
 
+  // Testmitglieder zum Ausprobieren. M-01 und M-02 sind bereits per App
+  // angelegt; hier kommen M-03 bis M-20 dazu, mit unterschiedlichen Tarifen.
+  // Idempotent: nur anlegen, was noch fehlt.
+  const demoMitglieder = [
+    { nr: "M-03", name: "Lena Hoffmann", tarif: "Basic" },
+    { nr: "M-04", name: "Jonas Krüger", tarif: "Plus" },
+    { nr: "M-05", name: "Sophie Neumann", tarif: "Premium" },
+    { nr: "M-06", name: "David Fischer", tarif: "Basic" },
+    { nr: "M-07", name: "Mia Schneider", tarif: "Plus" },
+    { nr: "M-08", name: "Leon Wagner", tarif: "Premium" },
+    { nr: "M-09", name: "Emma Becker", tarif: "Basic" },
+    { nr: "M-10", name: "Paul Schmitt", tarif: "Plus" },
+    { nr: "M-11", name: "Hannah Vogel", tarif: "Premium" },
+    { nr: "M-12", name: "Felix Braun", tarif: "Basic" },
+    { nr: "M-13", name: "Clara Wolf", tarif: "Plus" },
+    { nr: "M-14", name: "Niklas Lehmann", tarif: "Premium" },
+    { nr: "M-15", name: "Marie Schulz", tarif: "Basic" },
+    { nr: "M-16", name: "Timo Krause", tarif: "Plus" },
+    { nr: "M-17", name: "Laura Zimmermann", tarif: "Premium" },
+    { nr: "M-18", name: "Elena Bauer", tarif: "Basic" },
+    { nr: "M-19", name: "Moritz Klein", tarif: "Plus" },
+    { nr: "M-20", name: "Sara Peters", tarif: "Premium" },
+  ];
+
+  const tarifIds = new Map<string, number>();
+  for (const tarif of tarife) {
+    const zeile = await prisma.tarif.findUnique({ where: { name: tarif.name } });
+    if (zeile) tarifIds.set(tarif.name, zeile.id);
+  }
+  const gueltigAb = new Date("2026-01-01T00:00:00Z");
+  let angelegteMitglieder = 0;
+  for (const eintrag of demoMitglieder) {
+    const vorhanden = await prisma.mitglied.findUnique({
+      where: { mitgliedNr: eintrag.nr },
+    });
+    if (vorhanden) continue;
+    const tarifId = tarifIds.get(eintrag.tarif);
+    if (tarifId === undefined) continue;
+    await prisma.mitglied.create({
+      data: {
+        mitgliedNr: eintrag.nr,
+        name: eintrag.name,
+        mitgliedschaften: {
+          create: { tarifId, gueltigAb, status: "aktiv" },
+        },
+      },
+    });
+    angelegteMitglieder += 1;
+  }
+
   console.log(
-    `Seed fertig: ${tarife.length} Tarife, ${kurstypen.length} Kurstypen, ${trainer.length} Trainer.`,
+    `Seed fertig: ${tarife.length} Tarife, ${kurstypen.length} Kurstypen, ${trainer.length} Trainer, ${angelegteMitglieder} Testmitglieder neu.`,
   );
 }
 

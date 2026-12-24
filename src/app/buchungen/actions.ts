@@ -8,7 +8,10 @@ import {
   bucheKurs,
   ladeBuchung,
   nachruecken,
+  storniereBuchung,
 } from "@/lib/buchungen";
+import { formatiereCent } from "@/lib/format";
+import { darfBuchungStornieren } from "@/lib/storno";
 import { erfordereAdmin, leseSitzung } from "@/lib/sitzung";
 
 export type BuchungFormularZustand = {
@@ -109,4 +112,56 @@ export async function wartelisteNachrueckenAction(
   await nachruecken(kursterminId);
   revalidatePath(`/kursplan/${kursterminId}`);
   revalidatePath("/kursplan");
+}
+
+/**
+ * BR1: Storniert eine Buchung. Ein Mitglied darf nur die eigene Buchung
+ * stornieren, ein Admin jede. Die Stornogebuehr wird serverseitig berechnet.
+ */
+export async function buchungStornierenAction(
+  _zustand: BuchungFormularZustand,
+  formData: FormData,
+): Promise<BuchungFormularZustand> {
+  const sitzung = await leseSitzung();
+  if (!sitzung) {
+    redirect("/");
+  }
+
+  const buchungId = Number(formData.get("buchungId"));
+  if (!Number.isInteger(buchungId) || buchungId <= 0) {
+    return { fehler: "Keine gueltige Buchung." };
+  }
+
+  const buchung = await ladeBuchung(buchungId);
+  if (!buchung) {
+    return { fehler: "Buchung nicht gefunden." };
+  }
+  if (!darfBuchungStornieren(sitzung, buchung.mitgliedNr)) {
+    return { fehler: "Diese Buchung gehoert nicht zu dir." };
+  }
+
+  try {
+    const ergebnis = await storniereBuchung(buchungId);
+    if (ergebnis.art === "abgelehnt") {
+      return { fehler: ergebnis.meldung };
+    }
+
+    revalidatePath(`/kursplan/${buchung.kursterminId}`);
+    revalidatePath("/kursplan");
+    revalidatePath(`/mitglieder/${encodeURIComponent(buchung.mitgliedNr)}`);
+
+    return {
+      erfolg:
+        ergebnis.gebuehr > 0
+          ? `Storniert. Stornogebuehr ${formatiereCent(ergebnis.gebuehr)}.`
+          : "Storniert, kostenfrei.",
+    };
+  } catch (fehler) {
+    return {
+      fehler:
+        fehler instanceof Error
+          ? fehler.message
+          : "Die Stornierung hat nicht geklappt.",
+    };
+  }
 }

@@ -13,12 +13,15 @@ import {
 import { kursEnde } from "@/lib/kurstermine";
 import { listeAktiveBuchungen } from "@/lib/buchungen";
 import { listeMitglieder } from "@/lib/mitglieder";
+import { aktuelleMitgliedschaft } from "@/lib/mitgliedschaft";
 import {
   BUCHUNG_STATUS,
   benachrichtigungAbgelaufen,
   reserviertPlatz,
 } from "@/lib/buchung";
+import { ermittleStornoGebuehr } from "@/lib/storno";
 import { Badge, Button, Card, PageHeader } from "@/components/ui";
+import { StornoKnopf } from "@/components/storno-knopf";
 import {
   KursterminFormular,
   type TrainerOption,
@@ -26,6 +29,7 @@ import {
 import { BuchungFormular } from "@/components/buchung-formular";
 import {
   buchungAnlegenAction,
+  buchungStornierenAction,
   wartelisteBestaetigenAction,
   wartelisteNachrueckenAction,
 } from "@/app/buchungen/actions";
@@ -161,8 +165,23 @@ export default async function KursterminSeite({
                     >
                       {buchung.mitglied.name}
                     </Link>
-                    <span className="text-tinte-500 tnum">
-                      {formatiereDatum(buchung.gebuchtAm)}
+                    <span className="flex items-center gap-3">
+                      <span className="text-tinte-500 tnum">
+                        {formatiereDatum(buchung.gebuchtAm)}
+                      </span>
+                      <StornoKnopf
+                        aktion={buchungStornierenAction}
+                        buchungId={buchung.id}
+                        gebuehrCent={ermittleStornoGebuehr({
+                          tarifStornoFrei:
+                            aktuelleMitgliedschaft(
+                              buchung.mitglied.mitgliedschaften,
+                              jetzt,
+                            )?.tarif.stornoFrei ?? false,
+                          beginn: termin.beginn,
+                          jetzt,
+                        })}
+                      />
                     </span>
                   </li>
                 ))}
@@ -221,7 +240,8 @@ export default async function KursterminSeite({
                           {buchung.mitglied.name}
                         </Link>
                       </span>
-                      {reserviert ? (
+                      <span className="flex items-center gap-3">
+                        {reserviert ? (
                         <form action={wartelisteBestaetigenAction}>
                           <input
                             type="hidden"
@@ -247,7 +267,21 @@ export default async function KursterminSeite({
                         <span className="text-xs text-tinte-500">
                           wartet auf einen Platz
                         </span>
-                      )}
+                        )}
+                        <StornoKnopf
+                          aktion={buchungStornierenAction}
+                          buchungId={buchung.id}
+                          gebuehrCent={ermittleStornoGebuehr({
+                            tarifStornoFrei:
+                              aktuelleMitgliedschaft(
+                                buchung.mitglied.mitgliedschaften,
+                                jetzt,
+                              )?.tarif.stornoFrei ?? false,
+                            beginn: termin.beginn,
+                            jetzt,
+                          })}
+                        />
+                      </span>
                     </li>
                   );
                 })}

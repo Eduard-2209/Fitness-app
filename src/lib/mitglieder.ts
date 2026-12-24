@@ -45,6 +45,18 @@ export async function listeTarife() {
   return prisma.tarif.findMany({ orderBy: { monatsbeitrag: "asc" } });
 }
 
+/** Ist der am Stichtag gueltige Tarif des Mitglieds stornofrei? (BR1) */
+export async function istTarifStornoFrei(
+  mitgliedNr: string,
+  stichtag: Date = new Date(),
+): Promise<boolean> {
+  const mitglied = await ladeMitglied(mitgliedNr);
+  const aktuelle = mitglied
+    ? aktuelleMitgliedschaft(mitglied.mitgliedschaften, stichtag)
+    : null;
+  return aktuelle?.tarif.stornoFrei ?? false;
+}
+
 export async function legeMitgliedAn(input: {
   mitgliedNr: string;
   name: string;

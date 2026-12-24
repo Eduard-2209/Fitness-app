@@ -176,3 +176,44 @@ Grundlage in `docs/architecture.md`.
   Feedback direkt in der Zeile. **Warum:** F-003 deckt jetzt den ganzen
   Mitglieder-Ablauf ab: Kursplan ansehen, buchen, auf die Warteliste und Platz
   bestaetigen.
+
+## 2026-12-24 - Buchung stornieren mit Stornogebuehr (Feature F-004)
+
+- **Fachliche Regel (BR1):** Eine Absage weniger als 2 Stunden vor Kursbeginn
+  kostet einen fixen Betrag (8,00 EUR, `STORNO_GEBUEHR_CENT`); ab 2 Stunden
+  vorher und immer im Premium-Tarif (`storno_frei`) ist die Absage kostenfrei.
+  Die reine Regel steht in `src/lib/storno.ts` (`ermittleStornoGebuehr`,
+  `istKurzfristig`) und ist ohne Datenbank testbar.
+- **Datenmodell:** keine Migration noetig - `storno_gebuehr` und `storniert_am`
+  existierten bereits aus F-003 und werden jetzt gefuellt.
+- **Datenschicht:** `storniereBuchung` setzt den Status auf `storniert`, merkt
+  sich Zeitpunkt und Gebuehr und ruft danach `nachruecken` auf. **Warum:** Ein
+  frei gewordener Platz soll laut BR4 an die Warteliste gehen; Premium wird
+  ueber den zum Stornozeitpunkt gueltigen Tarif erkannt.
+- **Rechte:** `darfBuchungStornieren` erlaubt einem Mitglied nur die eigene
+  Buchung, einem Admin jede; die Action prueft das serverseitig, nicht nur die
+  Oberflaeche.
+- **Oberflaeche:** neuer Client-Baustein `src/components/storno-knopf.tsx` mit
+  Bestaetigung samt Gebuehrenhinweis und Inline-Ergebnis; Storno-Knoepfe stehen
+  im Mitgliederprofil (eigene Buchungen, Admin alle), im Kursplan direkt in der
+  eigenen Zeile (Mitglied) und auf der Admin-Terminseite in den Listen
+  "Gebucht" und "Warteliste".
+- **Tests:** `src/lib/storno.test.ts` deckt BR1 ab (Premium immer frei, ueber
+  2 Stunden frei, unter 2 Stunden 8 EUR, Grenze bei genau 2 Stunden, Rechte).
+
+## 2026-12-24 - Nachtrag F-004: Bestaetigungsfenster und Testmitglieder
+
+- **Bestaetigungsfenster:** Der Storno fragt nicht mehr per Browser-Dialog
+  (`window.confirm`) nach, sondern ueber ein eigenes Fenster (Modal) im Stil der
+  App. Es nennt die anfallende Stornogebuehr und schliesst per Esc, Klick auf
+  den Hintergrund oder "Abbrechen". **Warum:** Ruhigeres, konsistentes Bild
+  statt Browser-Standarddialog.
+- **Testmitglieder:** Der Seed legt zusaetzlich M-03 bis M-20 an (18 Mitglieder
+  mit gemischten Tarifen Basic/Plus/Premium), idempotent - nur was fehlt. M-01
+  und M-02 bleiben unberuehrt. **Warum:** Lisa will mit insgesamt 20 Mitgliedern
+  testen.
+- **Hinweis (Tooling):** Eine neu hinzugefuegte Server-Action in einer
+  bestehenden `"use server"`-Datei wird von Turbopack im Dev-Modus erst nach
+  einem Neustart des Dev-Servers registriert; vorher kommt die Action als
+  `undefined` an (`Cannot read ... '$$FORM_ACTION'`). Bei so einem Fehler den
+  Dev-Server einmal neu starten.

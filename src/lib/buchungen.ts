@@ -20,6 +20,7 @@ import {
   type BuchungErgebnis,
   type WartendeBuchung,
 } from "./buchung";
+import { darfStornieren, ermittleStornoGebuehr } from "./storno";
 
 /** Fasst eine Buchungszeile auf die Felder zusammen, die die Regeln brauchen. */
 function alsBuchungKurz(buchung: {
@@ -43,7 +44,11 @@ export async function listeAktiveBuchungen(kursterminId: number) {
   return prisma.buchung.findMany({
     where: { kursterminId, status: { in: [...BUCHUNG_AKTIV_STATUS] } },
     orderBy: { gebuchtAm: "asc" },
-    include: { mitglied: true },
+    include: {
+      mitglied: {
+        include: { mitgliedschaften: { include: { tarif: true } } },
+      },
+    },
   });
 }
 
@@ -55,11 +60,11 @@ export async function ladeBuchung(buchungId: number) {
   });
 }
 
-/** Aktive Buchungen eines Mitglieds als (Termin, Status) - fuer die Anzeige. */
+/** Aktive Buchungen eines Mitglieds als (Termin, Status, ID) - fuer die Anzeige. */
 export async function listeEigeneBuchungen(mitgliedNr: string) {
   return prisma.buchung.findMany({
     where: { mitgliedNr, status: { in: [...BUCHUNG_AKTIV_STATUS] } },
-    select: { kursterminId: true, status: true },
+    select: { id: true, kursterminId: true, status: true },
   });
 }
 
@@ -333,4 +338,72 @@ export async function bestatigeWarteliste(
     });
     return { art: "bestaetigt" };
   });
+}
+
+export type StornoErgebnis =
+  | { art: "storniert"; gebuehr: number }
+  | { art: "abgelehnt"; meldung: string };
+
+/**
+ * BR1: Storniert eine Buchung. Eine Absage weniger als 2 Stunden vor
+ * Kursbeginn kostet den fixen Betrag, Premium zahlt nie. Nur aktive Buchungen
+ * lassen sich stornieren; war ein fester Platz belegt, rueckt die Warteliste
+ * nach (BR4).
+ */
+export async function storniereBuchung(
+  buchungId: number,
+  jetzt: Date = new Date(),
+): Promise<StornoErgebnis> {
+  const ergebnis = await prisma.$transaction(async (tx) => {
+    const buchung = await tx.buchung.findUnique({
+      where: { id: buchungId },
+      include: {
+        kurstermin: true,
+        mitglied: {
+          include: { mitgliedschaften: { include: { tarif: true } } },
+        },
+      },
+    });
+    if (!buchung) {
+      return { art: "abgelehnt" as const, meldung: "Buchung nicht gefunden." };
+    }
+    if (!istBuchungStatus(buchung.status) || !darfStornieren(buchung.status)) {
+      return {
+        art: "abgelehnt" as const,
+        meldung: "Diese Buchung kann nicht mehr storniert werden.",
+      };
+    }
+
+    const mitgliedschaft = aktuelleMitgliedschaft(
+      buchung.mitglied.mitgliedschaften,
+      jetzt,
+    );
+    const gebuehr = ermittleStornoGebuehr({
+      tarifStornoFrei: mitgliedschaft?.tarif.stornoFrei ?? false,
+      beginn: buchung.kurstermin.beginn,
+      jetzt,
+    });
+
+    await tx.buchung.update({
+      where: { id: buchungId },
+      data: {
+        status: BUCHUNG_STATUS.STORNIERT,
+        storniertAm: jetzt,
+        stornoGebuehr: gebuehr,
+      },
+    });
+
+    return {
+      art: "storniert" as const,
+      gebuehr,
+      kursterminId: buchung.kursterminId,
+    };
+  });
+
+  if (ergebnis.art === "abgelehnt") {
+    return ergebnis;
+  }
+  // BR4: Ein frei gewordener Platz geht an die Warteliste.
+  await nachruecken(ergebnis.kursterminId, jetzt);
+  return { art: "storniert", gebuehr: ergebnis.gebuehr };
 }
