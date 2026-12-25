@@ -21,6 +21,11 @@ import {
   type WartendeBuchung,
 } from "./buchung";
 import { darfStornieren, ermittleStornoGebuehr } from "./storno";
+import {
+  berechneNoShowFolge,
+  istGesperrt,
+  type AnwesenheitEreignis,
+} from "./noshow";
 
 /** Fasst eine Buchungszeile auf die Felder zusammen, die die Regeln brauchen. */
 function alsBuchungKurz(buchung: {
@@ -184,6 +189,8 @@ export async function bucheKurs(input: {
       stichtag,
     );
     const vergangen = termin.beginn.getTime() < stichtag.getTime();
+    // BR5: eine laufende No-Show-Sperre blockiert jede Kursbuchung.
+    const gesperrt = istGesperrt(mitglied.gesperrtBis, stichtag);
 
     const ergebnis = pruefeBuchung({
       mitgliedschaft,
@@ -192,6 +199,7 @@ export async function bucheKurs(input: {
       belegtePlaetze: belegung.belegtePlaetze,
       wartende: belegung.wartende,
       bereitsGebucht,
+      gesperrt,
       vergangen,
       stichtag,
     });
@@ -412,4 +420,161 @@ export async function storniereBuchung(
   // BR4: Ein frei gewordener Platz geht an die Warteliste.
   await nachruecken(ergebnis.kursterminId, jetzt);
   return { art: "storniert", gebuehr: ergebnis.gebuehr };
+}
+
+/** Alle Buchungen eines Termins inklusive No-Shows (Anwesenheitsliste). */
+export async function listeBuchungenFuerTermin(kursterminId: number) {
+  return prisma.buchung.findMany({
+    where: {
+      kursterminId,
+      status: {
+        in: [BUCHUNG_STATUS.GEBUCHT, BUCHUNG_STATUS.NICHT_ERSCHIENEN],
+      },
+    },
+    orderBy: { gebuchtAm: "asc" },
+    include: {
+      mitglied: {
+        include: { mitgliedschaften: { include: { tarif: true } } },
+      },
+    },
+  });
+}
+
+/**
+ * BR5: Kursverlauf eines Mitglieds - nur vergangene, fest gebuchte oder als
+ * No-Show erfasste Termine, nach Kursbeginn sortiert. Wartend und storniert
+ * zaehlen nicht.
+ */
+async function verlaufFuerMitglied(
+  tx: Prisma.TransactionClient,
+  mitgliedNr: string,
+  jetzt: Date,
+): Promise<AnwesenheitEreignis[]> {
+  const buchungen = await tx.buchung.findMany({
+    where: {
+      mitgliedNr,
+      status: {
+        in: [BUCHUNG_STATUS.GEBUCHT, BUCHUNG_STATUS.NICHT_ERSCHIENEN],
+      },
+      kurstermin: { beginn: { lte: jetzt } },
+    },
+    orderBy: { kurstermin: { beginn: "asc" } },
+    select: { status: true, kurstermin: { select: { beginn: true } } },
+  });
+  return buchungen.map((buchung) => ({
+    beginn: buchung.kurstermin.beginn,
+    erschienen: buchung.status === BUCHUNG_STATUS.GEBUCHT,
+  }));
+}
+
+/**
+ * BR5: Berechnet Zaehler und Sperre eines Mitglieds aus seinem Kursverlauf neu
+ * und schreibt beide Felder (auch das Aufheben der Sperre).
+ */
+async function aktualisiereNoShow(
+  tx: Prisma.TransactionClient,
+  mitgliedNr: string,
+  jetzt: Date,
+): Promise<Date | null> {
+  const verlauf = await verlaufFuerMitglied(tx, mitgliedNr, jetzt);
+  const folge = berechneNoShowFolge(verlauf);
+  await tx.mitglied.update({
+    where: { mitgliedNr },
+    data: {
+      noShowZaehler: folge.noShowZaehler,
+      gesperrtBis: folge.gesperrtBis,
+    },
+  });
+  return folge.gesperrtBis;
+}
+
+export type NoShowErgebnis =
+  | { art: "erfasst"; gesperrtBis: Date | null }
+  | { art: "abgelehnt"; meldung: string };
+
+/**
+ * BR5: Erfasst, dass ein Mitglied nicht erschienen ist. Nur eine vergangene,
+ * fest gebuchte Buchung zaehlt. Danach werden Zaehler und Sperre des Mitglieds
+ * aus dem gesamten Kursverlauf neu berechnet - die Sperre wird dabei gesetzt
+ * oder wieder aufgehoben.
+ */
+export async function erfasseNoShow(
+  buchungId: number,
+  jetzt: Date = new Date(),
+): Promise<NoShowErgebnis> {
+  return prisma.$transaction(async (tx) => {
+    const buchung = await tx.buchung.findUnique({
+      where: { id: buchungId },
+      include: { kurstermin: true },
+    });
+    if (!buchung) {
+      return { art: "abgelehnt" as const, meldung: "Buchung nicht gefunden." };
+    }
+    if (buchung.status !== BUCHUNG_STATUS.GEBUCHT) {
+      return {
+        art: "abgelehnt" as const,
+        meldung: "Nur ein fester Platz laesst sich als No-Show erfassen.",
+      };
+    }
+    if (buchung.kurstermin.beginn.getTime() > jetzt.getTime()) {
+      return {
+        art: "abgelehnt" as const,
+        meldung: "Der Kurs hat noch nicht begonnen.",
+      };
+    }
+
+    await tx.buchung.update({
+      where: { id: buchungId },
+      data: { status: BUCHUNG_STATUS.NICHT_ERSCHIENEN },
+    });
+    const gesperrtBis = await aktualisiereNoShow(tx, buchung.mitgliedNr, jetzt);
+    return { art: "erfasst" as const, gesperrtBis };
+  });
+}
+
+export type BesuchErgebnis =
+  | { art: "erfasst" }
+  | { art: "abgelehnt"; meldung: string };
+
+/**
+ * BR5: Erfasst, dass ein Mitglied erschienen ist. Die Buchung bleibt ein fester
+ * Platz; Zaehler und Sperre werden aus dem Kursverlauf neu berechnet. Auch zum
+ * Korrigieren eines No-Shows gedacht - dann faellt der Zaehler und eine nicht
+ * mehr begruendete Sperre wird aufgehoben.
+ */
+export async function erfasseBesuch(
+  buchungId: number,
+  jetzt: Date = new Date(),
+): Promise<BesuchErgebnis> {
+  return prisma.$transaction(async (tx) => {
+    const buchung = await tx.buchung.findUnique({
+      where: { id: buchungId },
+      include: { kurstermin: true },
+    });
+    if (!buchung) {
+      return { art: "abgelehnt" as const, meldung: "Buchung nicht gefunden." };
+    }
+    if (
+      buchung.status !== BUCHUNG_STATUS.GEBUCHT &&
+      buchung.status !== BUCHUNG_STATUS.NICHT_ERSCHIENEN
+    ) {
+      return {
+        art: "abgelehnt" as const,
+        meldung: "Nur ein fester Platz laesst sich als Besuch erfassen.",
+      };
+    }
+    if (buchung.kurstermin.beginn.getTime() > jetzt.getTime()) {
+      return {
+        art: "abgelehnt" as const,
+        meldung: "Der Kurs hat noch nicht begonnen.",
+      };
+    }
+
+    await tx.buchung.update({
+      where: { id: buchungId },
+      data: { status: BUCHUNG_STATUS.GEBUCHT },
+    });
+    await aktualisiereNoShow(tx, buchung.mitgliedNr, jetzt);
+    return { art: "erfasst" as const };
+  });
 }

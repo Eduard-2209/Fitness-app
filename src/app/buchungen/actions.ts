@@ -6,6 +6,8 @@ import { ermittleBuchungsMitglied } from "@/lib/buchung";
 import {
   bestatigeWarteliste,
   bucheKurs,
+  erfasseBesuch,
+  erfasseNoShow,
   ladeBuchung,
   nachruecken,
   storniereBuchung,
@@ -164,4 +166,37 @@ export async function buchungStornierenAction(
           : "Die Stornierung hat nicht geklappt.",
     };
   }
+}
+
+/**
+ * BR5: Erfasst, dass ein Mitglied nicht erschienen ist. Nur Admins; bei drei
+ * No-Shows in Folge sperrt der Datensatz das Mitglied fuer zwei Wochen.
+ */
+export async function noShowErfassenAction(formData: FormData): Promise<void> {
+  await erfordereAdmin();
+  const buchungId = Number(formData.get("buchungId"));
+  if (!Number.isInteger(buchungId) || buchungId <= 0) return;
+
+  const buchung = await ladeBuchung(buchungId);
+  if (!buchung) return;
+
+  await erfasseNoShow(buchungId);
+  revalidatePath(`/kursplan/${buchung.kursterminId}`);
+  revalidatePath(`/mitglieder/${encodeURIComponent(buchung.mitgliedNr)}`);
+  revalidatePath("/mitglieder");
+}
+
+/** BR5: Erfasst einen Besuch (setzt den No-Show-Zaehler zurueck). Nur Admins. */
+export async function besuchErfassenAction(formData: FormData): Promise<void> {
+  await erfordereAdmin();
+  const buchungId = Number(formData.get("buchungId"));
+  if (!Number.isInteger(buchungId) || buchungId <= 0) return;
+
+  const buchung = await ladeBuchung(buchungId);
+  if (!buchung) return;
+
+  await erfasseBesuch(buchungId);
+  revalidatePath(`/kursplan/${buchung.kursterminId}`);
+  revalidatePath(`/mitglieder/${encodeURIComponent(buchung.mitgliedNr)}`);
+  revalidatePath("/mitglieder");
 }

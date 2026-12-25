@@ -1,7 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { ArrowLeft, CalendarCheck, Clock, Pause, Play } from "lucide-react";
+import {
+  ArrowLeft,
+  CalendarCheck,
+  Clock,
+  Pause,
+  Play,
+  ShieldAlert,
+} from "lucide-react";
 import { ladeMitglied, listeTarife } from "@/lib/mitglieder";
 import { anzeigeMitgliedschaft, istKuenftig } from "@/lib/mitgliedschaft";
 import {
@@ -12,6 +19,7 @@ import {
   formatiereUhrzeit,
 } from "@/lib/format";
 import { listeBuchungenFuerMitglied } from "@/lib/buchungen";
+import { istGesperrt } from "@/lib/noshow";
 import {
   BUCHUNG_STATUS,
   benachrichtigungAbgelaufen,
@@ -51,6 +59,7 @@ export default async function MitgliedProfil({
   }
 
   const stichtag = new Date();
+  const gesperrt = istGesperrt(mitglied.gesperrtBis, stichtag);
   const anzeige = anzeigeMitgliedschaft(mitglied.mitgliedschaften, stichtag);
   const zeile = anzeige.zeile;
   const geplant = anzeige.art === "geplant";
@@ -71,17 +80,50 @@ export default async function MitgliedProfil({
         titel={mitglied.name}
         beschreibung={`Mitgliedsnummer ${mitglied.mitgliedNr}`}
         aktion={
-          zeile ? (
-            geplant ? (
-              <Badge farbe="geplant">Nicht aktiv</Badge>
-            ) : (
-              <Badge farbe={pausiert ? "pausiert" : "aktiv"}>
-                {pausiert ? "pausiert" : "aktiv"}
-              </Badge>
-            )
-          ) : null
+          <div className="flex items-center gap-2">
+            {zeile ? (
+              geplant ? (
+                <Badge farbe="geplant">Nicht aktiv</Badge>
+              ) : (
+                <Badge farbe={pausiert ? "pausiert" : "aktiv"}>
+                  {pausiert ? "pausiert" : "aktiv"}
+                </Badge>
+              )
+            ) : null}
+            {gesperrt ? <Badge farbe="neutral">Gesperrt</Badge> : null}
+          </div>
         }
       />
+
+      {gesperrt || mitglied.noShowZaehler > 0 ? (
+        <div className="mb-6 flex items-start gap-3 rounded-card border border-stein-200 bg-stein-50 px-5 py-4 shadow-card">
+          <ShieldAlert
+            className="mt-0.5 size-4 shrink-0 text-akzent-600"
+            aria-hidden
+          />
+          <div className="text-sm">
+            {gesperrt ? (
+              <>
+                <p className="font-semibold text-akzent-700">
+                  Kurs-Sperre bis {formatiereDatum(mitglied.gesperrtBis)}
+                </p>
+                <p className="mt-1 text-tinte-500">
+                  Wegen dreier No-Shows in Folge kann dieses Mitglied bis dahin
+                  keine Kurse buchen.
+                </p>
+              </>
+            ) : (
+              <p className="text-tinte-700">
+                No-Shows in Folge:{" "}
+                <span className="font-semibold tnum">
+                  {mitglied.noShowZaehler}
+                </span>{" "}
+                von 3. Ab drei in Folge folgt eine Sperre von zwei Wochen.
+              </p>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       <div
         className={istAdmin ? "grid gap-6 lg:grid-cols-2" : "grid gap-6"}

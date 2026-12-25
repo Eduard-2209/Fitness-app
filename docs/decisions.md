@@ -278,3 +278,43 @@ Grundlage in `docs/architecture.md`.
   sonst bricht das Prerender ab.
 - **Tests:** `src/lib/mitgliedschaft.test.ts` deckt Aktiv-Erkennung und
   Tarif-Gruppierung ab.
+
+## 2026-12-25 - No-Show erfassen und Kurs-Sperre verhaengen (Feature F-005)
+
+- **Ablauf:** In der Terminseite eines vergangenen Kurses erfasst Lisa je
+  gebuchtem Mitglied "Erschienen" oder "Nicht erschienen". Beim dritten No-Show
+  in Folge wird das Mitglied fuer zwei Wochen gesperrt (BR5) und kann in der Zeit
+  keinen Kurs buchen - in jedem Tarif.
+- **Datenmodell:** `mitglied.no_show_zaehler` (Int, Default 0) kommt hinzu;
+  `gesperrt_bis` gab es schon und wird jetzt genutzt. Migration
+  `20261225081121_f005_noshow`. Kein neuer Buchungsstatus - das vorhandene
+  `nicht_erschienen` wird verwendet.
+- **Regeln ohne Datenbank:** `src/lib/noshow.ts` mit `istGesperrt` und
+  `berechneNoShowFolge(verlauf)`. Zaehler und Sperre werden bei jeder Aenderung
+  komplett aus dem Kursverlauf neu berechnet, nicht schrittweise fortgeschrieben:
+  Zaehler = No-Shows am Ende des Verlaufs, ein Besuch setzt ihn auf 0; ab 3 in
+  Folge Sperre fuer 14 Tage ab dem dritten No-Show. Faellt der Verlauf wieder
+  unter die Grenze (z. B. nach einer Korrektur auf "erschienen"), wird
+  `gesperrt_bis` wieder auf null gesetzt - die Sperre wird also mit aufgehoben.
+  `pruefeBuchung` lehnt ein gesperrtes Mitglied mit dem Grund `mitglied_gesperrt`
+  ab, noch vor den BR2-Pruefungen.
+- **Verworfenes Vorgehen:** Der erste Wurf zaehlte schrittweise fort
+  (`nachNoShow` +1, `nachBesuch` 0). Nach einer Korrektur blieb der Zaehler
+  stehen bzw. eine nicht mehr begruendete Sperre bestehen; deshalb wurde auf das
+  Neuberechnen aus dem Verlauf umgestellt.
+- **SPEC-Annahmen:** Die Offenen Fragen der SPEC sagen: Studio und Live-Stream
+  gesperrt, Videos erlaubt; Zaehler startet nach einem Besuch und nach der Sperre
+  bei 0. Da der Kursplan nur reale Kurse kennt (Videos kommen mit F-006), sperrt
+  die Regel jede Kursbuchung. Die SPEC.md wurde bewusst nicht geaendert.
+- **Datenschicht/Actions:** `erfasseNoShow`/`erfasseBesuch` in
+  `src/lib/buchungen.ts` schreiben nur den neuen Buchungsstatus und rufen dann
+  `aktualisiereNoShow` auf, das den Verlauf des Mitglieds (vergangene Kurse)
+  laedt und Zaehler und Sperre neu setzt (auch `gesperrt_bis = null`).
+  `listeBuchungenFuerTermin` liefert die Anwesenheitsliste; die Server-Actions
+  `noShowErfassenAction`/`besuchErfassenAction` sind admin-only.
+- **Oberflaeche:** Die Terminseite zeigt bei vergangenen Kursen die Anwesenheit
+  mit beiden Knoepfen und Badge; das Mitgliederprofil zeigt Sperr-Hinweis und
+  No-Show-Zaehler; die Mitgliederliste ein "Gesperrt"-Badge.
+- **Tests:** `src/lib/noshow.test.ts` deckt BR5 ab (fehlt/fehlt/erschienen -> 0,
+  fehlt/erschienen/fehlt/fehlt -> 2, Korrektur eines No-Shows -> 3 mit Sperre und
+  Aufheben); `src/lib/buchung.test.ts` prueft die Sperre bei der Buchung.

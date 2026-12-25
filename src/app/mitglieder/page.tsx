@@ -13,6 +13,7 @@ import {
 } from "@/lib/mitgliedschaft";
 import { Badge, Button, LeererZustand, PageHeader } from "@/components/ui";
 import { TarifKacheln } from "@/components/tarif-kacheln";
+import { istGesperrt } from "@/lib/noshow";
 import { erfordereBereich } from "@/lib/sitzung";
 
 export const instant = false;
@@ -102,6 +103,7 @@ function MitgliedZeile({ mitglied }: { mitglied: MitgliedMitAnzeige }) {
   const zeile = mitglied.anzeige.zeile;
   const geplant = mitglied.anzeige.art === "geplant";
   const pausiert = zeile?.status === "pausiert";
+  const gesperrt = istGesperrt(mitglied.gesperrtBis);
 
   return (
     <Link
@@ -127,6 +129,7 @@ function MitgliedZeile({ mitglied }: { mitglied: MitgliedMitAnzeige }) {
             ab {formatiereDatum(zeile.gueltigAb)}
           </span>
         ) : null}
+        {gesperrt ? <Badge farbe="neutral">Gesperrt</Badge> : null}
       </span>
     </Link>
   );

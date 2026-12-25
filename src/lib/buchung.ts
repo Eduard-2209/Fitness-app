@@ -49,6 +49,7 @@ export type BuchungAblehnungsgrund =
   | BuchungsAblehnungsgrund
   | "bereits_gebucht"
   | "kurs_vergangen"
+  | "mitglied_gesperrt"
   | "warteliste_voll";
 
 export type BuchungPruefungInput = {
@@ -61,6 +62,8 @@ export type BuchungPruefungInput = {
   wartende: number;
   /** Hat dieses Mitglied schon eine aktive Buchung fuer den Termin? */
   bereitsGebucht: boolean;
+  /** BR5: Ist das Mitglied wegen wiederholter No-Shows gesperrt? */
+  gesperrt: boolean;
   /** Liegt der Kursbeginn vor dem Stichtag? */
   vergangen: boolean;
   stichtag?: Date;
@@ -95,6 +98,13 @@ export function pruefeBuchung(input: BuchungPruefungInput): BuchungErgebnis {
     return ablehnung(
       "bereits_gebucht",
       "Dieses Mitglied hat fuer den Kurs schon eine Buchung.",
+    );
+  }
+
+  if (input.gesperrt) {
+    return ablehnung(
+      "mitglied_gesperrt",
+      "Dieses Mitglied ist wegen wiederholter No-Shows gesperrt und kann zurzeit keine Kurse buchen.",
     );
   }
 

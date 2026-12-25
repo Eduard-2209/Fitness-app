@@ -11,7 +11,10 @@ import {
   formatiereUhrzeit,
 } from "@/lib/format";
 import { kursEnde } from "@/lib/kurstermine";
-import { listeAktiveBuchungen } from "@/lib/buchungen";
+import {
+  listeAktiveBuchungen,
+  listeBuchungenFuerTermin,
+} from "@/lib/buchungen";
 import { listeMitglieder } from "@/lib/mitglieder";
 import { aktuelleMitgliedschaft } from "@/lib/mitgliedschaft";
 import {
@@ -28,8 +31,10 @@ import {
 } from "@/components/kurstermin-formular";
 import { BuchungFormular } from "@/components/buchung-formular";
 import {
+  besuchErfassenAction,
   buchungAnlegenAction,
   buchungStornierenAction,
+  noShowErfassenAction,
   wartelisteBestaetigenAction,
   wartelisteNachrueckenAction,
 } from "@/app/buchungen/actions";
@@ -52,19 +57,22 @@ export default async function KursterminSeite({
     notFound();
   }
 
-  const [termin, kurstypen, trainer, buchungen, mitglieder] = await Promise.all([
-    ladeKurstermin(terminId),
-    listeKurstypen(),
-    listeTrainer(),
-    listeAktiveBuchungen(terminId),
-    listeMitglieder(new Date()),
-  ]);
+  const [termin, kurstypen, trainer, buchungen, anwesenheit, mitglieder] =
+    await Promise.all([
+      ladeKurstermin(terminId),
+      listeKurstypen(),
+      listeTrainer(),
+      listeAktiveBuchungen(terminId),
+      listeBuchungenFuerTermin(terminId),
+      listeMitglieder(new Date()),
+    ]);
   if (!termin) {
     notFound();
   }
 
   const jetzt = new Date();
-  const gebuchte = buchungen.filter(
+  const vergangen = termin.beginn.getTime() < jetzt.getTime();
+  const gebuchte = anwesenheit.filter(
     (buchung) => buchung.status === BUCHUNG_STATUS.GEBUCHT,
   );
   const wartende = buchungen.filter(
@@ -146,46 +154,89 @@ export default async function KursterminSeite({
         <div className="mt-5 space-y-5">
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-tinte-500">
-              Gebucht
+              {vergangen ? "Anwesenheit" : "Gebucht"}
             </h3>
-            {gebuchte.length === 0 ? (
+            {anwesenheit.length === 0 ? (
               <p className="mt-2 text-sm text-tinte-500">
                 Noch ist niemand gebucht.
               </p>
             ) : (
               <ul className="mt-2 divide-y divide-stein-200/70">
-                {gebuchte.map((buchung) => (
-                  <li
-                    key={buchung.id}
-                    className="flex items-center justify-between py-2 text-sm"
-                  >
-                    <Link
-                      href={`/mitglieder/${encodeURIComponent(buchung.mitgliedNr)}`}
-                      className="font-medium text-tinte-900 underline-offset-4 hover:text-akzent-600 hover:underline"
+                {anwesenheit.map((buchung) => {
+                  const nichtErschienen =
+                    buchung.status === BUCHUNG_STATUS.NICHT_ERSCHIENEN;
+                  return (
+                    <li
+                      key={buchung.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm"
                     >
-                      {buchung.mitglied.name}
-                    </Link>
-                    <span className="flex items-center gap-3">
-                      <span className="text-tinte-500 tnum">
-                        {formatiereDatum(buchung.gebuchtAm)}
-                      </span>
-                      <StornoKnopf
-                        aktion={buchungStornierenAction}
-                        buchungId={buchung.id}
-                        gebuehrCent={ermittleStornoGebuehr({
-                          status: BUCHUNG_STATUS.GEBUCHT,
-                          tarifStornoFrei:
-                            aktuelleMitgliedschaft(
-                              buchung.mitglied.mitgliedschaften,
+                      <Link
+                        href={`/mitglieder/${encodeURIComponent(buchung.mitgliedNr)}`}
+                        className="font-medium text-tinte-900 underline-offset-4 hover:text-akzent-600 hover:underline"
+                      >
+                        {buchung.mitglied.name}
+                      </Link>
+                      <span className="flex items-center gap-2">
+                        {nichtErschienen ? (
+                          <Badge farbe="pausiert">Nicht erschienen</Badge>
+                        ) : (
+                          <span className="text-tinte-500 tnum">
+                            {formatiereDatum(buchung.gebuchtAm)}
+                          </span>
+                        )}
+                        {vergangen ? (
+                          <>
+                            <form action={besuchErfassenAction}>
+                              <input
+                                type="hidden"
+                                name="buchungId"
+                                value={buchung.id}
+                              />
+                              <Button
+                                type="submit"
+                                variant="ghost"
+                                className="px-3 py-1.5 text-xs"
+                                disabled={!nichtErschienen}
+                              >
+                                Erschienen
+                              </Button>
+                            </form>
+                            <form action={noShowErfassenAction}>
+                              <input
+                                type="hidden"
+                                name="buchungId"
+                                value={buchung.id}
+                              />
+                              <Button
+                                type="submit"
+                                variant="danger"
+                                className="px-3 py-1.5 text-xs"
+                                disabled={nichtErschienen}
+                              >
+                                Nicht erschienen
+                              </Button>
+                            </form>
+                          </>
+                        ) : (
+                          <StornoKnopf
+                            aktion={buchungStornierenAction}
+                            buchungId={buchung.id}
+                            gebuehrCent={ermittleStornoGebuehr({
+                              status: BUCHUNG_STATUS.GEBUCHT,
+                              tarifStornoFrei:
+                                aktuelleMitgliedschaft(
+                                  buchung.mitglied.mitgliedschaften,
+                                  jetzt,
+                                )?.tarif.stornoFrei ?? false,
+                              beginn: termin.beginn,
                               jetzt,
-                            )?.tarif.stornoFrei ?? false,
-                          beginn: termin.beginn,
-                          jetzt,
-                        })}
-                      />
-                    </span>
-                  </li>
-                ))}
+                            })}
+                          />
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

@@ -35,6 +35,7 @@ const basis = {
   belegtePlaetze: 0,
   wartende: 0,
   bereitsGebucht: false,
+  gesperrt: false,
   vergangen: false,
   stichtag,
 };
@@ -61,6 +62,30 @@ describe("BR2 - Buchung erlaubt", () => {
     expect(ergebnis).toMatchObject({
       art: "abgelehnt",
       grund: "mitgliedschaft_pausiert",
+    });
+  });
+});
+
+// BR5: eine laufende No-Show-Sperre blockiert jede Kursbuchung.
+describe("BR5 - gesperrtes Mitglied", () => {
+  it("lehnt trotz freiem Platz und aktiver Mitgliedschaft ab", () => {
+    const ergebnis = pruefeBuchung({ ...basis, gesperrt: true });
+    expect(ergebnis).toMatchObject({
+      art: "abgelehnt",
+      grund: "mitglied_gesperrt",
+    });
+  });
+
+  it("weicht auch bei vollem Kurs nicht auf die Warteliste aus", () => {
+    const ergebnis = pruefeBuchung({
+      ...basis,
+      gesperrt: true,
+      belegtePlaetze: 10,
+      wartende: 0,
+    });
+    expect(ergebnis).toMatchObject({
+      art: "abgelehnt",
+      grund: "mitglied_gesperrt",
     });
   });
 });

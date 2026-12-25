@@ -17,6 +17,10 @@ model Mitglied {
   mitgliedNr      String          @id @map("mitglied_nr")
   name            String
   gesperrtBis     DateTime?       @map("gesperrt_bis")
+  // BR5: No-Shows in Folge am Ende des Kursverlaufs. Ab 3 wird gesperrt_bis
+  // gesetzt; beide Werte werden bei jeder Aenderung aus dem Verlauf neu
+  // berechnet (siehe src/lib/noshow.ts).
+  noShowZaehler   Int             @default(0) @map("no_show_zaehler")
   mitgliedschaften Mitgliedschaft[]
   buchungen       Buchung[]
 
