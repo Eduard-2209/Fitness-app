@@ -24,7 +24,9 @@ export type Bereich =
   | "kursplan"
   | "eigenesProfil"
   | "mitglieder"
-  | "kursplanBearbeiten";
+  | "kursplanBearbeiten"
+  | "videos"
+  | "videosBearbeiten";
 
 /**
  * Darf diese Sitzung den Bereich sehen? Reine Funktion ohne Cookie, damit
@@ -40,8 +42,9 @@ export function darfSehen(
   if (!sitzung) return false;
   if (sitzung.rolle === ROLLE.ADMIN) return true;
 
-  // Mitglieder: nur Kursplan und die eigenen Daten.
+  // Mitglieder: nur Kursplan, Videos und die eigenen Daten.
   if (bereich === "kursplan") return true;
+  if (bereich === "videos") return true;
   if (bereich === "eigenesProfil") {
     return mitgliedNr !== undefined && sitzung.mitgliedNr === mitgliedNr;
   }

@@ -1,7 +1,7 @@
 // FitZone Berlin - Datenmodell
 // Waechst mit jedem Feature. Fachliche Grundlage: SPEC.md im Repo-Root.
 // Hinweis: SQLite unterstuetzt keine Prisma-Enums; Status werden als String gefuehrt
-// und in src/lib/validierung.ts bzw. den Domänen-Modulen typisiert.
+// und in src/lib/validierung.ts bzw. den DomÃ¤nen-Modulen typisiert.
 
 generator client {
   provider = "prisma-client"
@@ -37,6 +37,7 @@ model Tarif {
   stornoFrei                  Boolean         @default(false) @map("storno_frei")
   einzeltermineInklusiveMonat Int             @default(0) @map("einzeltermine_inklusive_monat")
   mitgliedschaften            Mitgliedschaft[]
+  videoFreigaben              VideoFreigabe[]
 
   @@map("tarif")
 }
@@ -131,4 +132,29 @@ model Buchung {
   @@index([kursterminId])
   @@index([mitgliedNr])
   @@map("buchung")
+}
+
+// Video (SPEC: video_id, titel). url ist eine Annahme (siehe docs/decisions.md):
+// es werden keine echten Videos hinterlegt, sondern Platzhalter-Links (Demo).
+model Video {
+  id          Int            @id @default(autoincrement())
+  titel       String
+  url         String
+  beschreibung String?
+  erstelltAm  DateTime       @default(now()) @map("erstellt_am")
+  freigaben   VideoFreigabe[]
+
+  @@map("video")
+}
+
+// Video n:m Tarif (SPEC: Freigabe). Zeigt, welche Tarife ein Video sehen
+// duerfen (BR3): Basic keine, Plus die Mehrheit, Premium alle.
+model VideoFreigabe {
+  videoId Int    @map("video_id")
+  video   Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  tarifId Int    @map("tarif_id")
+  tarif   Tarif  @relation(fields: [tarifId], references: [id], onDelete: Cascade)
+
+  @@id([videoId, tarifId])
+  @@map("video_freigabe")
 }

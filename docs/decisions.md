@@ -318,3 +318,75 @@ Grundlage in `docs/architecture.md`.
 - **Tests:** `src/lib/noshow.test.ts` deckt BR5 ab (fehlt/fehlt/erschienen -> 0,
   fehlt/erschienen/fehlt/fehlt -> 2, Korrektur eines No-Shows -> 3 mit Sperre und
   Aufheben); `src/lib/buchung.test.ts` prueft die Sperre bei der Buchung.
+
+
+## 2026-12-26 - Videos mit Tarifzugang ansehen (Feature F-006)
+
+- **Ablauf:** Ein Mitglied sieht im neuen Menuepunkt "Videos" genau die Videos,
+  die sein Tarif freigibt (BR3): Basic keine, Plus die Mehrheit, Premium alle.
+  Ein Klick oeffnet das Video; ohne Freigabe gibt es keinen Zugriff. Lisa kann
+  Videos anlegen und wieder loeschen.
+- **Datenmodell:** neue Tabellen `video` (titel, url, beschreibung) und
+  `video_freigabe` (Video n:m Tarif, zusammengesetzter Schluessel) analog zu
+  `trainer_qualifikation`. Migration `20261226071409_f006_videos`.
+- **Keine echten Videos (Vorgabe):** `video.url` ist eine Annahme - es wird kein
+  echtes Video eingebunden, sondern ein Platzhalter-Link (z. B.
+  https://example.com/videos/yoga-1), der in der App als "Demo" gekennzeichnet
+  ist.
+- **Regeln ohne Datenbank:** `src/lib/videoFreigabe.ts` mit
+  `istVideoFreigegeben`, `filtereVideosFuerTarif` und `videoZugriff`. Zugriff nur
+  mit aktiver, nicht pausierter Mitgliedschaft (SPEC-Annahme analog "pausiert:
+  nichts buchbar"); ohne Tarif oder bei Pause keine Videos. Basic (nie) und
+  Premium (immer alle) sind im Code fest geregelt, nur die Plus-Freigabe ist
+  datengetrieben (siehe die Nachtraege vom 2026-12-26).
+- **Datenschicht/Actions:** `src/lib/videos.ts` (listeVideos, ladeVideo,
+  legeVideoAn, loescheVideo); die Server-Actions `videoAnlegenAction` und
+  `videoLoeschenAction` sind admin-only (`erfordereAdmin`).
+- **Oberflaeche:** `/videos` (Karten; Plus sieht nur seine Freigaben, Premium
+  alle, Admin alle mit Freigabe-Badges und Loeschen), `/videos/[id]` (Platzhalter-Link bzw.
+  freundliche Sperrseite), `/videos/neu` (Admin-Formular mit Freigabe-Auswahl).
+  Neuer Menuepunkt "Videos"; Bereiche "videos"/"videosBearbeiten" in
+  `sitzung.ts` und Route in `proxy.ts`.
+- **Seed:** fuenf Demo-Videos; der Seed setzt nur die Plus-Freigabe als
+  Wahrheit neu. Premium sieht per Regel alle Videos, Basic keine.
+- **Tests:** `src/lib/videoFreigabe.test.ts` deckt BR3 ab (Basic keine, Plus nur
+  die freigegebenen, Premium alle; ein nur fuer Premium freigegebenes Video
+  bleibt fuer Plus verborgen) und den Tarif-Zugriff (kein Tarif/pausiert/geplant
+  -> keine Videos).
+
+## 2026-12-26 - Nachtrag F-006: Basic erhaelt nie Videos
+
+- **Anlass:** In der Freigabe-Auswahl liess sich "Basic" waehlen, obwohl BR3
+  "Basic keine" vorgibt.
+- **Entscheidung:** Basic ist jetzt hart gesperrt: `darfTarifVideosSehen`
+  liefert fuer Basic immer false, `istVideoFreigegeben` prueft das zuerst. Ein
+  Basic-Mitglied sieht damit kein Video, selbst wenn eine Freigabezeile fuer
+  Basic existieren sollte. Im Anlege-Formular wird Basic gar nicht erst
+  angeboten, die Action verwirft Basic-Freigaben zusaetzlich (auch bei
+  manipulierten Requests). Der Menuepunkt "Videos" ist fuer Basic ausgeblendet.
+- **Tests:** `src/lib/videoFreigabe.test.ts` prueft, dass Basic auch ein
+  ausdruecklich fuer Basic freigegebenes Video nicht sieht.
+
+## 2026-12-26 - Nachtrag F-006: Videos bearbeiten
+
+- **Entscheidung:** Lisa kann ein Video jetzt auch bearbeiten. Neue Route
+  `/videos/[id]/bearbeiten` (admin-only) mit demselben Formular wie beim Anlegen:
+  `VideoFormular` ist wiederverwendbar (`aktion`, `startwerte`, `absendenLabel`,
+  `abbrechenHref`). `videoAktualisierenAction` speichert Titel, Link und
+  Beschreibung und setzt die Freigaben komplett neu (`aktualisiereVideo` mit
+  `freigaben.deleteMany` + `create`). "Bearbeiten"-Knoepfe auf der Admin-Uebersicht
+  und der Detailseite; die Route ist in `proxy.ts` admin-only abgesichert.
+
+## 2026-12-26 - Nachtrag F-006: Premium sieht immer alle Videos
+
+- **Anlass:** Ein nur fuer Plus freigegebenes Video war fuer Premium nicht
+  sichtbar. BR3 sagt aber "Premium alle".
+- **Entscheidung:** Die Regel in `src/lib/videoFreigabe.ts` behandelt Premium
+  jetzt wie Basic als festen Fall: `TARIF_ALLE_VIDEOS`/`siehtAlleVideos` -
+  Premium sieht immer alle Videos, unabhaengig von Freigabezeilen. Nur Plus ist
+  eine echte Freigabe-Wahl (`istVideoFreigabeTarif`). Formular, Action und Seed
+  speichern daher nur noch die Plus-Freigabe; die Admin-Anzeige leitet die
+  sichtbaren Tarife ueber `sichtbareTarife` ab (Basic nie, Premium immer).
+- **Tests:** `src/lib/videoFreigabe.test.ts` prueft, dass ein nur fuer Plus
+  freigegebenes Video fuer Premium sichtbar bleibt und Premium auch Videos ohne
+  Freigabezeile sieht.

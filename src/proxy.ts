@@ -36,9 +36,18 @@ export function proxy(request: NextRequest) {
     if (!istAdmin && !istMitglied) return weiter("/");
   }
 
+  // Videos: anlegen/loeschen nur Admin, ansehen mit Sitzung.
+  if (p === "/videos/neu" || p.endsWith("/bearbeiten")) {
+    if (!istAdmin) return abweisen();
+  } else if (p.startsWith("/videos/")) {
+    if (!istAdmin && !istMitglied) return weiter("/");
+  } else if (p === "/videos") {
+    if (!istAdmin && !istMitglied) return weiter("/");
+  }
+
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/mitglieder/:path*", "/kursplan/:path*"],
+  matcher: ["/mitglieder/:path*", "/kursplan/:path*", "/videos/:path*"],
 };

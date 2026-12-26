@@ -5,6 +5,10 @@ import { NavLinks } from "@/components/nav-links";
 import { Badge } from "@/components/ui";
 import { ladeMitglied } from "@/lib/mitglieder";
 import { anzeigeMitgliedschaft } from "@/lib/mitgliedschaft";
+import {
+  darfTarifVideosSehen,
+  videoZugriff,
+} from "@/lib/videoFreigabe";
 import { leseSitzung, type Sitzung } from "@/lib/sitzung";
 import { rolleWechselnAction } from "@/app/start/actions";
 
@@ -38,11 +42,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 async function Kopfzeile() {
   const sitzung = await leseSitzung();
   if (!sitzung) return null;
+  const zeigeVideos = await ermittleVideoSichtbarkeit(sitzung);
 
   return (
     <>
       <Suspense fallback={<div className="h-9 w-32" aria-hidden />}>
-        <NavLinks istAdmin={sitzung.rolle === "admin"} />
+        <NavLinks
+          istAdmin={sitzung.rolle === "admin"}
+          zeigeVideos={zeigeVideos}
+        />
       </Suspense>
       <div className="ml-auto flex items-center gap-3">
         <Angemeldet sitzung={sitzung} />
@@ -59,6 +67,20 @@ async function Kopfzeile() {
   );
 }
 
+/**
+ * Sichtbarkeit des Videos-Tabs: Admin immer, Mitglieder nur mit Video-Zugang
+ * (aktive Mitgliedschaft in Plus/Premium). Basic bekommt keinen Tab (BR3).
+ */
+async function ermittleVideoSichtbarkeit(sitzung: Sitzung): Promise<boolean> {
+  if (sitzung.rolle === "admin") return true;
+  const mitglied = await ladeMitglied(sitzung.mitgliedNr);
+  if (!mitglied) return false;
+  // new Date() braucht eine dynamische Route (siehe Angemeldet).
+  await connection();
+  const anzeige = anzeigeMitgliedschaft(mitglied.mitgliedschaften, new Date());
+  const zugriff = videoZugriff(anzeige);
+  return zugriff !== null && darfTarifVideosSehen(zugriff.tarifName);
+}
 async function Angemeldet({ sitzung }: { sitzung: Sitzung }) {
   if (sitzung.rolle === "admin") {
     return (

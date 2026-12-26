@@ -2,17 +2,46 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, Users } from "lucide-react";
+import { CalendarDays, Users, Video } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const navigation = [
-  { href: "/mitglieder", label: "Mitglieder", icon: Users, nurAdmin: true },
-  { href: "/kursplan", label: "Kursplan", icon: CalendarDays, nurAdmin: false },
+  {
+    href: "/mitglieder",
+    label: "Mitglieder",
+    icon: Users,
+    nurAdmin: true,
+    brauchtVideos: false,
+  },
+  {
+    href: "/kursplan",
+    label: "Kursplan",
+    icon: CalendarDays,
+    nurAdmin: false,
+    brauchtVideos: false,
+  },
+  {
+    href: "/videos",
+    label: "Videos",
+    icon: Video,
+    nurAdmin: false,
+    brauchtVideos: true,
+  },
 ];
 
-export function NavLinks({ istAdmin }: { istAdmin: boolean }) {
+export function NavLinks({
+  istAdmin,
+  zeigeVideos,
+}: {
+  istAdmin: boolean;
+  zeigeVideos: boolean;
+}) {
   const pathname = usePathname();
-  const sichtbar = navigation.filter((eintrag) => istAdmin || !eintrag.nurAdmin);
+  const sichtbar = navigation.filter((eintrag) => {
+    if (eintrag.nurAdmin && !istAdmin) return false;
+    if (eintrag.brauchtVideos && !zeigeVideos) return false;
+    return true;
+  });
 
   return (
     <nav className="flex items-center gap-1">

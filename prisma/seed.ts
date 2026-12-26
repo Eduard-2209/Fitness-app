@@ -104,7 +104,7 @@ async function main() {
   // Idempotent: nur anlegen, was noch fehlt.
   const demoMitglieder = [
     { nr: "M-03", name: "Lena Hoffmann", tarif: "Basic" },
-    { nr: "M-04", name: "Jonas Krüger", tarif: "Plus" },
+    { nr: "M-04", name: "Jonas KrÃ¼ger", tarif: "Plus" },
     { nr: "M-05", name: "Sophie Neumann", tarif: "Premium" },
     { nr: "M-06", name: "David Fischer", tarif: "Basic" },
     { nr: "M-07", name: "Mia Schneider", tarif: "Plus" },
@@ -149,8 +149,54 @@ async function main() {
     angelegteMitglieder += 1;
   }
 
+  // Videos (F-006, BR3). Keine echten Videos: Platzhalter-Links, als Demo
+  // gekennzeichnet. Gespeichert wird nur die Plus-Freigabe (die Mehrheit);
+  // Premium sieht alle Videos automatisch, Basic keines (siehe
+  // src/lib/videoFreigabe.ts). Der Seed ist die Wahrheit und setzt die
+  // Freigaben neu.
+  const videos = [
+    { titel: "Morgen-Yoga", url: "https://example.com/videos/yoga-1", beschreibung: "Sanfter Start in den Tag.", tarife: ["Plus"] },
+    { titel: "Ruecken-Pilates", url: "https://example.com/videos/pilates-1", beschreibung: "Kraeftigung fuer die Rueckenmuskulatur.", tarife: ["Plus"] },
+    { titel: "HIIT Express", url: "https://example.com/videos/hiit-1", beschreibung: "Kurzes, intensives Workout.", tarife: ["Plus"] },
+    { titel: "Sanfte Dehnung am Abend", url: "https://example.com/videos/dehnung-1", beschreibung: "Entspannendes Stretching zum Feierabend.", tarife: [] },
+    { titel: "Meditation & Atem", url: "https://example.com/videos/meditation-1", beschreibung: "Gefuehrte Atemuebung zum Runterkommen.", tarife: [] },
+  ];
+  let angelegteVideos = 0;
+  for (const eintrag of videos) {
+    const freigabeIds: number[] = [];
+    for (const tarifName of eintrag.tarife) {
+      const id = tarifIds.get(tarifName);
+      if (id !== undefined) freigabeIds.push(id);
+    }
+    const vorhanden = await prisma.video.findFirst({
+      where: { titel: eintrag.titel },
+    });
+    let videoId: number;
+    if (vorhanden) {
+      await prisma.video.update({
+        where: { id: vorhanden.id },
+        data: { url: eintrag.url, beschreibung: eintrag.beschreibung },
+      });
+      videoId = vorhanden.id;
+    } else {
+      const neu = await prisma.video.create({
+        data: {
+          titel: eintrag.titel,
+          url: eintrag.url,
+          beschreibung: eintrag.beschreibung,
+        },
+      });
+      videoId = neu.id;
+      angelegteVideos += 1;
+    }
+    await prisma.videoFreigabe.deleteMany({ where: { videoId } });
+    for (const tarifId of freigabeIds) {
+      await prisma.videoFreigabe.create({ data: { videoId, tarifId } });
+    }
+  }
+
   console.log(
-    `Seed fertig: ${tarife.length} Tarife, ${kurstypen.length} Kurstypen, ${trainer.length} Trainer, ${angelegteMitglieder} Testmitglieder neu.`,
+    `Seed fertig: ${tarife.length} Tarife, ${kurstypen.length} Kurstypen, ${trainer.length} Trainer, ${angelegteMitglieder} Testmitglieder, ${angelegteVideos} Videos neu.`,
   );
 }
 
