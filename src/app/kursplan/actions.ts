@@ -9,6 +9,8 @@ import {
   type Konflikt,
   type KursterminEingabe,
 } from "@/lib/kurstermine";
+import { findeTrainerUeberschneidung } from "@/lib/einzeltermin";
+import { ladeTrainerEinzeltermineImFenster } from "@/lib/einzeltermine";
 import {
   aktualisiereKurstermin,
   ladeKonfliktKandidaten,
@@ -101,6 +103,30 @@ async function bereiteVor(
       zustand: {
         fehler: "Raum oder Trainer ist zu dieser Zeit schon belegt.",
         felder,
+      },
+    };
+  }
+
+  // Der Trainer darf zu dieser Zeit auch keinen Einzeltermin haben (F-007).
+  const ptKonflikt = findeTrainerUeberschneidung(
+    {
+      beginn: pruefung.beginn,
+      dauerMinuten: pruefung.dauerMinuten,
+      trainerId: eingabe.trainerId as number,
+    },
+    await ladeTrainerEinzeltermineImFenster(
+      eingabe.trainerId as number,
+      pruefung.beginn,
+    ),
+  );
+  if (ptKonflikt) {
+    return {
+      ok: false,
+      zustand: {
+        fehler: "Der Trainer ist zu dieser Zeit schon verplant.",
+        felder: {
+          trainerId: `Dieser Trainer hat um ${formatiereUhrzeit(ptKonflikt.beginn)} einen Einzeltermin.`,
+        },
       },
     };
   }

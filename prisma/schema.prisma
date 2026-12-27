@@ -23,6 +23,7 @@ model Mitglied {
   noShowZaehler   Int             @default(0) @map("no_show_zaehler")
   mitgliedschaften Mitgliedschaft[]
   buchungen       Buchung[]
+  einzeltermine   Einzeltermin[]
 
   @@map("mitglied")
 }
@@ -69,13 +70,16 @@ model Kurstyp {
   @@map("kurstyp")
 }
 
-// Trainer (SPEC: trainer_id, name). Der Stundenpreis fuer Einzeltermine
-// (SPEC: einzeltermin_preis) gehoert zum Personal Training und kommt mit F-007.
+// Trainer (SPEC: trainer_id, name, einzeltermin_preis). Der Stundenpreis fuer
+// Einzeltermine gehoert zum Personal Training (F-007). Ist er leer, bietet der
+// Trainer kein Personal Training an (SPEC nennt nur Tom und Marie).
 model Trainer {
   id              Int                   @id @default(autoincrement())
   name            String                @unique
+  einzelterminPreis Int?                @map("einzeltermin_preis")
   kurstermine     Kurstermin[]
   qualifikationen TrainerQualifikation[]
+  einzeltermine   Einzeltermin[]
 
   @@map("trainer")
 }
@@ -157,4 +161,29 @@ model VideoFreigabe {
 
   @@id([videoId, tarifId])
   @@map("video_freigabe")
+}
+
+// Einzeltermin (Personal Training, SPEC PT1/PT2/PT3). 1:1 zwischen Mitglied und
+// Trainer. preisCent ist der beim Buchen berechnete Preis (0 beim Inklusivtermin).
+// status: "gebucht" | "storniert"; bezahlstatus: "offen" | "bezahlt" (PT3).
+// PT zaehlt weder auf das Kurslimit noch auf die No-Show-Sperre.
+model Einzeltermin {
+  id           Int       @id @default(autoincrement())
+  mitgliedNr   String    @map("mitglied_nr")
+  mitglied     Mitglied  @relation(fields: [mitgliedNr], references: [mitgliedNr], onDelete: Cascade)
+  trainerId    Int       @map("trainer_id")
+  trainer      Trainer   @relation(fields: [trainerId], references: [id])
+  beginn       DateTime
+  dauerMinuten Int       @default(60) @map("dauer_minuten")
+  preisCent    Int       @map("preis_cent")
+  inklusive    Boolean   @default(false)
+  status       String    @default("gebucht") // gebucht | storniert
+  bezahlstatus String    @default("offen") @map("bezahlstatus") // offen | bezahlt
+  gebuchtAm    DateTime  @default(now()) @map("gebucht_am")
+  storniertAm  DateTime? @map("storniert_am")
+
+  @@index([trainerId])
+  @@index([mitgliedNr])
+  @@index([beginn])
+  @@map("einzeltermin")
 }

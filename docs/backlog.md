@@ -13,5 +13,5 @@ Abgeleitet aus `SPEC.md`. Ein Feature ist ein Ablauf, den eine Person in der App
 | F-004 | Buchung stornieren mit Stornogebühr | 1 | fertig | BR1; Buchung, Tarif |
 | F-005 | No-Show erfassen und Kurs-Sperre verhängen | 1 | fertig | BR5; Buchung, Mitglied |
 | F-006 | Videos mit Tarifzugang ansehen | 2 | fertig | BR3; Video, Tarif |
-| F-007 | Personal Training: Einzeltermin buchen | 2 | offen | PT1, PT2; Trainer, Mitglied, Tarif, Buchung |
+| F-007 | Personal Training: Einzeltermin buchen | 2 | fertig | PT1, PT2, PT3-Feld; Trainer, Mitglied, Tarif, Einzeltermin |
 | F-008 | Personal Training: offene Beträge bezahlen | 2 | offen | PT3; Buchung, Trainer |

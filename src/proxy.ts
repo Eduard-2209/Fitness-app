@@ -45,9 +45,19 @@ export function proxy(request: NextRequest) {
     if (!istAdmin && !istMitglied) return weiter("/");
   }
 
+  // Personal Training: ansehen und buchen nur mit Sitzung.
+  if (p.startsWith("/einzeltermine")) {
+    if (!istAdmin && !istMitglied) return weiter("/");
+  }
+
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/mitglieder/:path*", "/kursplan/:path*", "/videos/:path*"],
+  matcher: [
+    "/mitglieder/:path*",
+    "/kursplan/:path*",
+    "/videos/:path*",
+    "/einzeltermine/:path*",
+  ],
 };

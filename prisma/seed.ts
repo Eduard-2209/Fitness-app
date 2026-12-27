@@ -37,12 +37,13 @@ const kurstypen = ["Yoga", "Pilates", "Spinning", "HIIT", "Bodyworkout"];
 
 // kurse = welche Kurstypen der Trainer gibt (SPEC: Trainer n:m Kurstyp).
 // Annahme von Lisa: Marie gibt Yoga und Pilates, Tom Spinning und HIIT,
-// Chris Bodyworkout. Preise fuer Einzeltermine kommen erst mit dem Personal
-// Training (F-007).
+// Chris Bodyworkout. einzelterminPreis = Stundenpreis fuer Personal Training
+// (SPEC PT1: Tom 70 EUR, Marie 60 EUR). Chris hat keinen Preis und bietet
+// daher kein Personal Training an (SPEC nennt nur Tom und Marie).
 const trainer = [
-  { name: "Marie", kurse: ["Yoga", "Pilates"] },
-  { name: "Tom", kurse: ["Spinning", "HIIT"] },
-  { name: "Chris", kurse: ["Bodyworkout"] },
+  { name: "Marie", kurse: ["Yoga", "Pilates"], einzelterminPreis: 6000 },
+  { name: "Tom", kurse: ["Spinning", "HIIT"], einzelterminPreis: 7000 },
+  { name: "Chris", kurse: ["Bodyworkout"], einzelterminPreis: null },
 ];
 
 async function main() {
@@ -70,8 +71,11 @@ async function main() {
   for (const eintrag of trainer) {
     const angelegt = await prisma.trainer.upsert({
       where: { name: eintrag.name },
-      update: {},
-      create: { name: eintrag.name },
+      update: { einzelterminPreis: eintrag.einzelterminPreis },
+      create: {
+        name: eintrag.name,
+        einzelterminPreis: eintrag.einzelterminPreis,
+      },
     });
 
     const kurstypIds: number[] = [];

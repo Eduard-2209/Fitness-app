@@ -390,3 +390,65 @@ Grundlage in `docs/architecture.md`.
 - **Tests:** `src/lib/videoFreigabe.test.ts` prueft, dass ein nur fuer Plus
   freigegebenes Video fuer Premium sichtbar bleibt und Premium auch Videos ohne
   Freigabezeile sieht.
+
+## 2026-12-27 - Personal Training: Einzeltermin buchen (Feature F-007)
+
+- **Ablauf:** Ein Mitglied bucht selbst einen Einzeltermin 1:1 bei einem Trainer
+  (Trainer und Zeit); ein Admin kann fuer jedes Mitglied anlegen. Der Preis wird
+  beim Buchen berechnet und am Termin gespeichert. Absagen ist moeglich; das
+  Mitglied kann seinen Termin selbst als bezahlt markieren und wieder
+  zuruecknehmen.
+- **Datenmodell:** neue Tabelle `einzeltermin` (mitglied, trainer, beginn,
+  dauerMinuten, preisCent, inklusive, status, bezahlstatus, gebuchtAm,
+  storniertAm). `trainer.einzeltermin_preis` (Int, optional) kommt zurueck,
+  `tarif.einzeltermine_inklusive_monat` gab es schon. Migration
+  `20261227072138_f007_personal_training`.
+- **Eigenes Modell statt Buchung:** `Buchung` haengt fest an einem Kurstermin;
+  Personal Training ist 1:1 mit eigenem Preis. Deshalb eine eigene Tabelle.
+- **PT1 - Preis am Trainer:** Tom 70 EUR, Marie 60 EUR pro Stunde (SPEC).
+  Chris hat keinen Preis und bietet kein Personal Training an; das Formular
+  zeigt nur Trainer mit Preis, die Action lehnt andere ab. Der Seed setzt die
+  Preise.
+- **PT2 - Premium inklusive:** Premium hat einen Einzeltermin pro Monat
+  inklusive (`einzeltermine_inklusive_monat = 1`), weitere zum Trainerpreis.
+  Gezaehlt werden die aktiven Inklusivtermine des Monats; sagt ein Premium-
+  Mitglied seinen Inklusivtermin ab, wird der Platz wieder frei (Annahme).
+- **PT3 - Bezahlstatus:** pro Termin `offen` oder `bezahlt`; ein Inklusivtermin
+  startet bezahlt, ein kostenpflichtiger offen. Das Mitglied markiert den
+  eigenen Termin per Knopf als bezahlt und nimmt es wieder zurueck, der Admin
+  jeden Termin (serverseitige Rechtepruefung). Die Sammelansicht offener
+  Betraege bleibt F-008.
+- **Kein Kurslimit, keine No-Show-Sperre:** PT zaehlt nicht auf das Basic-
+  Monatslimit (BR2) und nicht auf die No-Show-Sperre (BR5); Voraussetzung ist
+  nur eine aktive, nicht pausierte Mitgliedschaft.
+- **Trainer nicht doppelt:** Ein Einzeltermin darf sich mit keinem Gruppenkurs
+  und keinem anderen Einzeltermin desselben Trainers ueberschneiden - in beide
+  Richtungen (auch die Kursplan-Pruefung beruecksichtigt Einzeltermine).
+- **Keine Stornogebuehr:** Anders als bei Kursen (BR1) kostet die Absage eines
+  Einzeltermins nichts. Die SPEC nennt die Storno nur als Annahme unter "Offene
+  Fragen" (gleiche 2-Stunden-Frist und Fixbetrag); diese Annahme wird hier
+  bewusst nicht umgesetzt.
+- **Regeln ohne Datenbank:** `src/lib/einzeltermin.ts` (Preis, Voraussetzungen,
+  Ueberschneidung) ist rein und testbar; Datenzugriff in
+  `src/lib/einzeltermine.ts`.
+- **Oberflaeche:** Menuepunkt "Personal Training"; `/einzeltermine` (Liste mit
+  Preis und Bezahlstatus) und `/einzeltermine/neu` (Formular). Bereiche
+  "einzeltermine"/"einzeltermineBearbeiten" in `sitzung.ts`, Route in `proxy.ts`.
+- **Tests:** `src/lib/einzeltermin.test.ts` deckt PT1, PT2 (inklusive "eine
+  Absage gibt den Inklusivtermin frei"), PT3 und die Voraussetzungen bzw. die
+  Trainer-Ueberschneidung ab.
+
+## 2026-12-27 - Nachtrag F-007: Mitglied zahlt selbst, Buchung springt zur Liste
+
+- **Bezahlstatus auch fuer Mitglieder:** Der Knopf "Bezahlen"/"Zuruecknehmen"
+  steht jetzt auch dem Mitglied fuer den eigenen Termin zur Verfuegung, der
+  Admin darf jeden. `bezahlstatusAendernAction` prueft die Zugehoerigkeit
+  serverseitig ueber `darfBuchungStornieren` (Admin oder eigenes Mitglied).
+  **Warum:** Offene Betraege soll das Mitglied selbst begleichen und wieder
+  zuruecknehmen koennen, nicht nur Lisa.
+- **Buchung springt zur Liste:** `redirect("/einzeltermine")` lag im
+  `try/catch` von `einzelterminAnlegenAction`; Next wirft dafuer intern einen
+  `NEXT_REDIRECT`, der als Fehlermeldung im Formular landete (der Termin wurde
+  trotzdem angelegt). Der Redirect steht jetzt ausserhalb des `try/catch`.
+  **Warum:** Nach dem Buchen soll die Liste erscheinen statt einer roten
+  Fehlermeldung im selben Fenster.

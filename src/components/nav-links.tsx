@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, Users, Video } from "lucide-react";
+import { CalendarDays, Dumbbell, Users, Video } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const navigation = [
@@ -17,6 +17,13 @@ const navigation = [
     href: "/kursplan",
     label: "Kursplan",
     icon: CalendarDays,
+    nurAdmin: false,
+    brauchtVideos: false,
+  },
+  {
+    href: "/einzeltermine",
+    label: "Personal Training",
+    icon: Dumbbell,
     nurAdmin: false,
     brauchtVideos: false,
   },
