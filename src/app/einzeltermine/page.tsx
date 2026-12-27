@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { CalendarPlus, Dumbbell, Wallet } from "lucide-react";
+import { ArrowRight, CalendarPlus, Dumbbell, Wallet } from "lucide-react";
 import { erfordereBereich } from "@/lib/sitzung";
 import {
   listeEinzeltermine,
@@ -9,16 +9,17 @@ import {
 } from "@/lib/einzeltermine";
 import { BEZAHLSTATUS, EINZELTERMIN_STATUS } from "@/lib/einzeltermin";
 import {
+  summiereOffeneBetraege,
+  zaehleOffeneBetraege,
+} from "@/lib/offeneBetraege";
+import {
   formatiereCent,
   formatiereTag,
   formatiereUhrzeit,
 } from "@/lib/format";
 import { Badge, Button, Card, LeererZustand, PageHeader } from "@/components/ui";
 import { EinzelterminStorno } from "@/components/einzeltermin-storno";
-import {
-  bezahlstatusAendernAction,
-  einzelterminStornierenAction,
-} from "./actions";
+import { einzelterminStornierenAction } from "./actions";
 
 export const instant = false;
 
@@ -29,6 +30,8 @@ export default async function EinzeltermineSeite() {
   const termine = istAdmin
     ? await listeEinzeltermine()
     : await listeEinzeltermineFuerMitglied(sitzung.mitgliedNr);
+  const offeneAnzahl = zaehleOffeneBetraege(termine);
+  const offeneSumme = summiereOffeneBetraege(termine);
 
   return (
     <>
@@ -48,6 +51,31 @@ export default async function EinzeltermineSeite() {
           </Link>
         }
       />
+
+      {offeneAnzahl > 0 ? (
+        <Card className="mb-6 flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 items-center justify-center rounded-full bg-akzent-50 text-akzent-600">
+              <Wallet className="size-5" aria-hidden />
+            </span>
+            <div>
+              <p className="text-sm font-medium text-tinte-900">
+                {offeneAnzahl}{" "}
+                {offeneAnzahl === 1 ? "offener Betrag" : "offene Betraege"}
+              </p>
+              <p className="text-sm text-tinte-500 tnum">
+                {formatiereCent(offeneSumme)} noch zu bezahlen
+              </p>
+            </div>
+          </div>
+          <Link href="/offene-betraege">
+            <Button variant="secondary">
+              Offene Betraege ansehen
+              <ArrowRight className="size-4" aria-hidden />
+            </Button>
+          </Link>
+        </Card>
+      ) : null}
 
       {termine.length === 0 ? (
         <LeererZustand
@@ -136,24 +164,6 @@ function Zeile({
       </td>
       <td className="px-5 py-4">
         <div className="flex items-center justify-end gap-2">
-          {!storniert && termin.preisCent > 0 ? (
-            <form action={bezahlstatusAendernAction}>
-              <input type="hidden" name="id" value={termin.id} />
-              <input
-                type="hidden"
-                name="bezahlt"
-                value={bezahlt ? "false" : "true"}
-              />
-              <Button
-                type="submit"
-                variant="secondary"
-                className="px-3 py-1.5 text-xs"
-              >
-                <Wallet className="size-3.5" aria-hidden />
-                {bezahlt ? "Zuruecknehmen" : "Bezahlen"}
-              </Button>
-            </form>
-          ) : null}
           {!storniert ? (
             <EinzelterminStorno
               aktion={einzelterminStornierenAction}

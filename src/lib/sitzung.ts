@@ -27,6 +27,7 @@ export type Bereich =
   | "kursplanBearbeiten"
   | "einzeltermine"
   | "einzeltermineBearbeiten"
+  | "offeneBetraege"
   | "videos"
   | "videosBearbeiten";
 
@@ -47,6 +48,7 @@ export function darfSehen(
   // Mitglieder: nur Kursplan, Videos und die eigenen Daten.
   if (bereich === "kursplan") return true;
   if (bereich === "einzeltermine") return true;
+  if (bereich === "offeneBetraege") return true;
   if (bereich === "videos") return true;
   if (bereich === "eigenesProfil") {
     return mitgliedNr !== undefined && sitzung.mitgliedNr === mitgliedNr;

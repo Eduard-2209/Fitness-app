@@ -29,6 +29,13 @@ const EINZELTERMIN_INCLUDE = {
   mitglied: true,
 } satisfies Prisma.EinzelterminInclude;
 
+/** F-008: nur gebuchte, unbezahlte Termine mit Preis sind offene Betraege (PT3). */
+const OFFENER_BETRAG_WHERE = {
+  status: EINZELTERMIN_STATUS.GEBUCHT,
+  bezahlstatus: BEZAHLSTATUS.OFFEN,
+  preisCent: { gt: 0 },
+} satisfies Prisma.EinzelterminWhereInput;
+
 export type EinzelterminMitDetails = Prisma.EinzelterminGetPayload<{
   include: typeof EINZELTERMIN_INCLUDE;
 }>;
@@ -51,6 +58,24 @@ export async function listeEinzeltermine() {
 export async function listeEinzeltermineFuerMitglied(mitgliedNr: string) {
   return prisma.einzeltermin.findMany({
     where: { mitgliedNr },
+    orderBy: { beginn: "asc" },
+    include: EINZELTERMIN_INCLUDE,
+  });
+}
+
+/** F-008: alle offenen PT-Betraege (Admin-Uebersicht), nach Mitglied sortiert. */
+export async function listeOffeneBetraege() {
+  return prisma.einzeltermin.findMany({
+    where: OFFENER_BETRAG_WHERE,
+    orderBy: [{ mitglied: { name: "asc" } }, { beginn: "asc" }],
+    include: EINZELTERMIN_INCLUDE,
+  });
+}
+
+/** F-008: die offenen PT-Betraege eines Mitglieds. */
+export async function listeOffeneBetraegeFuerMitglied(mitgliedNr: string) {
+  return prisma.einzeltermin.findMany({
+    where: { ...OFFENER_BETRAG_WHERE, mitgliedNr },
     orderBy: { beginn: "asc" },
     include: EINZELTERMIN_INCLUDE,
   });
@@ -284,14 +309,31 @@ export async function storniereEinzeltermin(
   });
 }
 
-/** PT3: setzt den Bezahlstatus eines Einzeltermins (nur Admin). */
-export async function setzeBezahlstatus(id: number, bezahlt: boolean) {
+/** PT3/F-008: setzt den Bezahlstatus eines Einzeltermins (Rechte in der Action). */
+export async function setzeBezahlstatus(
+  id: number,
+  bezahlt: boolean,
+  jetzt: Date = new Date(),
+) {
   return prisma.einzeltermin.update({
     where: { id },
     data: {
       bezahlstatus: bezahlt ? BEZAHLSTATUS.BEZAHLT : BEZAHLSTATUS.OFFEN,
+      bezahltAm: bezahlt ? jetzt : null,
     },
   });
+}
+
+/** F-008: begleicht alle offenen Betraege eines Mitglieds. Liefert die Anzahl. */
+export async function begleicheOffeneBetraege(
+  mitgliedNr: string,
+  jetzt: Date = new Date(),
+) {
+  const ergebnis = await prisma.einzeltermin.updateMany({
+    where: { ...OFFENER_BETRAG_WHERE, mitgliedNr },
+    data: { bezahlstatus: BEZAHLSTATUS.BEZAHLT, bezahltAm: jetzt },
+  });
+  return ergebnis.count;
 }
 
 /** Fuer die Kursplan-Pruefung: belegte Einzeltermine eines Trainers im Umfeld. */

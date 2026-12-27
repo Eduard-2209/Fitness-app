@@ -50,6 +50,11 @@ export function proxy(request: NextRequest) {
     if (!istAdmin && !istMitglied) return weiter("/");
   }
 
+  // Offene Betraege: ansehen und begleichen nur mit Sitzung.
+  if (p === "/offene-betraege") {
+    if (!istAdmin && !istMitglied) return weiter("/");
+  }
+
   return NextResponse.next();
 }
 
@@ -59,5 +64,6 @@ export const config = {
     "/kursplan/:path*",
     "/videos/:path*",
     "/einzeltermine/:path*",
+    "/offene-betraege",
   ],
 };

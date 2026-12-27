@@ -8,7 +8,6 @@ import { darfBuchungStornieren } from "@/lib/storno";
 import {
   bucheEinzeltermin,
   ladeEinzeltermin,
-  setzeBezahlstatus,
   storniereEinzeltermin,
   type BucheEinzelterminErgebnis,
 } from "@/lib/einzeltermine";
@@ -129,24 +128,3 @@ export async function einzelterminStornierenAction(
   }
 }
 
-/**
- * PT3: markiert einen Einzeltermin als bezahlt oder wieder offen. Der Admin
- * darf jeden Termin, ein Mitglied nur den eigenen (serverseitige Pruefung).
- */
-export async function bezahlstatusAendernAction(
-  formData: FormData,
-): Promise<void> {
-  const sitzung = await leseSitzung();
-  if (!sitzung) redirect("/");
-
-  const id = Number(formData.get("id"));
-  if (!Number.isInteger(id) || id <= 0) return;
-
-  const termin = await ladeEinzeltermin(id);
-  if (!termin) return;
-  if (!darfBuchungStornieren(sitzung, termin.mitgliedNr)) return;
-
-  const bezahlt = formData.get("bezahlt") === "true";
-  await setzeBezahlstatus(id, bezahlt);
-  revalidatePath("/einzeltermine");
-}

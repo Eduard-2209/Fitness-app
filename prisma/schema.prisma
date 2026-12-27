@@ -166,6 +166,7 @@ model VideoFreigabe {
 // Einzeltermin (Personal Training, SPEC PT1/PT2/PT3). 1:1 zwischen Mitglied und
 // Trainer. preisCent ist der beim Buchen berechnete Preis (0 beim Inklusivtermin).
 // status: "gebucht" | "storniert"; bezahlstatus: "offen" | "bezahlt" (PT3).
+// bezahltAm haelt fest, wann ein Termin beglichen wurde (F-008).
 // PT zaehlt weder auf das Kurslimit noch auf die No-Show-Sperre.
 model Einzeltermin {
   id           Int       @id @default(autoincrement())
@@ -181,6 +182,7 @@ model Einzeltermin {
   bezahlstatus String    @default("offen") @map("bezahlstatus") // offen | bezahlt
   gebuchtAm    DateTime  @default(now()) @map("gebucht_am")
   storniertAm  DateTime? @map("storniert_am")
+  bezahltAm    DateTime? @map("bezahlt_am")
 
   @@index([trainerId])
   @@index([mitgliedNr])

@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   ShieldAlert,
+  Wallet,
 } from "lucide-react";
 import { ladeMitglied, listeTarife } from "@/lib/mitglieder";
 import { anzeigeMitgliedschaft, istKuenftig } from "@/lib/mitgliedschaft";
@@ -19,6 +20,11 @@ import {
   formatiereUhrzeit,
 } from "@/lib/format";
 import { listeBuchungenFuerMitglied } from "@/lib/buchungen";
+import { listeOffeneBetraegeFuerMitglied } from "@/lib/einzeltermine";
+import {
+  summiereOffeneBetraege,
+  zaehleOffeneBetraege,
+} from "@/lib/offeneBetraege";
 import { istGesperrt } from "@/lib/noshow";
 import {
   BUCHUNG_STATUS,
@@ -48,10 +54,11 @@ export default async function MitgliedProfil({
   const nummer = decodeURIComponent(mitgliedNr);
   const sitzung = await erfordereBereich("eigenesProfil", nummer);
   const istAdmin = sitzung.rolle === "admin";
-  const [mitglied, tarife, buchungen] = await Promise.all([
+  const [mitglied, tarife, buchungen, offeneBetraege] = await Promise.all([
     ladeMitglied(nummer),
     listeTarife(),
     listeBuchungenFuerMitglied(nummer),
+    listeOffeneBetraegeFuerMitglied(nummer),
   ]);
 
   if (!mitglied) {
@@ -65,6 +72,8 @@ export default async function MitgliedProfil({
   const geplant = anzeige.art === "geplant";
   const hatAktive = anzeige.art === "aktiv";
   const pausiert = hatAktive && zeile?.status === "pausiert";
+  const offeneAnzahl = zaehleOffeneBetraege(offeneBetraege);
+  const offeneSumme = summiereOffeneBetraege(offeneBetraege);
 
   return (
     <>
@@ -122,6 +131,28 @@ export default async function MitgliedProfil({
               </p>
             )}
           </div>
+        </div>
+      ) : null}
+
+      {offeneAnzahl > 0 ? (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-card border border-stein-200 bg-stein-50 px-5 py-4 shadow-card">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 items-center justify-center rounded-full bg-akzent-50 text-akzent-600">
+              <Wallet className="size-5" aria-hidden />
+            </span>
+            <div className="text-sm">
+              <p className="font-semibold text-tinte-900">
+                {offeneAnzahl}{" "}
+                {offeneAnzahl === 1 ? "offener Betrag" : "offene Betraege"}
+              </p>
+              <p className="text-tinte-500 tnum">
+                {formatiereCent(offeneSumme)} aus Personal Training
+              </p>
+            </div>
+          </div>
+          <Link href="/offene-betraege">
+            <Button variant="secondary">Offene Betraege ansehen</Button>
+          </Link>
         </div>
       ) : null}
 

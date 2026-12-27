@@ -452,3 +452,49 @@ Grundlage in `docs/architecture.md`.
   trotzdem angelegt). Der Redirect steht jetzt ausserhalb des `try/catch`.
   **Warum:** Nach dem Buchen soll die Liste erscheinen statt einer roten
   Fehlermeldung im selben Fenster.
+- **Abgeloest durch F-008:** Der Bezahlvorgang gehoert fachlich zu F-008 und
+  wurde dort ausgebaut (Uebersicht `/offene-betraege`). Die hier genannte Regel
+  "der Admin darf jeden" gilt nicht mehr - bezahlen darf nur das Mitglied
+  selbst, der Admin sieht nur zu (siehe F-008-Eintraege).
+
+## 2026-12-27 - Personal Training: offene Betraege bezahlen (Feature F-008)
+
+- **Ablauf:** Eine neue Uebersicht `/offene-betraege` zeigt die offenen
+  Personal-Training-Betraege; ein Admin alle, ein Mitglied nur die eigenen. Ein
+  Betrag laesst sich einzeln oder mit "Alle begleichen" je Mitglied begleichen.
+- **Nur Personal Training:** PT3 nennt ausdruecklich Einzeltermine. Die
+  Kurs-Stornogebuehr aus F-004 (BR1) kommt bewusst nicht mit hinein: die SPEC
+  fuehrt fuer sie keinen Bezahlstatus, und AGENTS.md verbietet, mehrere Features
+  auf einmal zu bauen. (Die Backlog-Entitaet "Buchung" ist ein loser Verweis aus
+  der Zeit vor der eigenen Tabelle `Einzeltermin`.)
+- **Umbau statt Neubau:** Der Bezahlvorgang war in der F-007-Session schon
+  angelegt, gehoert fachlich aber zu F-008. Der Knopf ist aus der Liste
+  `/einzeltermine` in die Uebersicht gewandert; die Liste zeigt nur noch den
+  Status-Badge plus einen Hinweis mit Summe. Die Action liegt in
+  `src/app/offene-betraege/actions.ts`.
+- **bezahltAm:** neue Spalte `einzeltermin.bezahlt_am` (Migration
+  `f008_offene_betraege`); setzt den Zeitstempel beim Bezahlen und leert ihn beim
+  Zuruecknehmen.
+- **Regeln ohne Datenbank:** `src/lib/offeneBetraege.ts` (istOffenerBetrag,
+  Summe, Gruppierung, darfBezahlen) ist rein und testbar; Datenzugriff in
+  `src/lib/einzeltermine.ts` (listeOffeneBetraege, begleicheOffeneBetraege).
+- **Rollen/Rechte:** Bezahlen darf nur das Mitglied selbst; der Admin sieht die
+  offenen Betraege nur (serverseitige Pruefung in der Action). Neuer Bereich
+  "offeneBetraege" in `sitzung.ts`, eigener Menuepunkt und Route in `proxy.ts`.
+- **Tests:** `src/lib/offeneBetraege.test.ts` deckt PT3 ab (offen/bezahlt/
+  inklusive/storniert, Summe, Gruppierung, Rechtepruefung).
+
+## 2026-12-27 - Nachtrag F-008: Admin sieht offene Betraege nur
+
+- **Anlass:** Zuerst durfte auch der Admin jeden Betrag als bezahlt markieren.
+  Lisa soll offene Betraege aber nur sehen, nicht fuer die Mitglieder bezahlen.
+- **Entscheidung:** `darfBezahlen` in `src/lib/offeneBetraege.ts` erlaubt nur
+  noch dem Mitglied den eigenen Betrag; ein Admin wird immer abgelehnt. In der
+  Uebersicht `/offene-betraege` blendet die Seite fuer den Admin die
+  Aktions-Spalte und "Alle begleichen" aus (die Rechtepruefung greift
+  serverseitig).
+- **Warum:** Die Zahlung leistet das Mitglied selbst; so bleibt der Bezahlstatus
+  eine Angabe des Mitglieds und Lisa kann fremde Zahlungen nicht versehentlich
+  setzen.
+- **Tests:** `src/lib/offeneBetraege.test.ts` prueft, dass ein Admin nicht
+  bezahlen darf und ein Mitglied nur den eigenen Betrag.
